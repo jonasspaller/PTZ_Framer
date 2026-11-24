@@ -22,6 +22,7 @@ function createWindow() {
 
   if (!app.isPackaged) {
     window.loadURL('http://127.0.0.1:5173');
+	//window.webContents.openDevTools()
   } else {
     window.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
   }
