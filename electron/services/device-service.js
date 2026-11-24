@@ -9,13 +9,16 @@ const { UniverseTcpServer } = require('../adapters/universe-tcp-server');
 
 const DEVICE_TYPES = new Set(['panasonic-aw-ue80', 'shure-mxcw', 'blackmagic-atem']);
 const DEFAULT_SETTINGS = {
-  schemaVersion: 2,
+  schemaVersion: 5,
   devices: [
     { id: 'camera-1', type: 'panasonic-aw-ue80', name: 'Kamera 1', host: '192.168.1.81', port: 80 },
     { id: 'camera-2', type: 'panasonic-aw-ue80', name: 'Kamera 2', host: '192.168.1.82', port: 80 },
     { id: 'mxcw-1', type: 'shure-mxcw', name: 'Shure MXCW', host: '', port: 2202 },
     { id: 'atem-1', type: 'blackmagic-atem', name: 'Blackmagic ATEM', host: '', port: 9910 }
-  ]
+  ],
+  rules: [],
+  debounceMs: 1500,
+  overview: null
 };
 
 function createDeviceService() {
@@ -64,11 +67,44 @@ function createDeviceService() {
         type: device.type,
         name: String(device.name || `${typeName} ${index + 1}`).trim().slice(0, 80),
         host: String(device.host || '').trim().slice(0, 255),
-        port: validPort(device.port, { 'panasonic-aw-ue80': 80, 'shure-mxcw': 2202, 'blackmagic-atem': 9910 }[device.type])
+        port: validPort(device.port, { 'panasonic-aw-ue80': 80, 'shure-mxcw': 2202, 'blackmagic-atem': 9910 }[device.type]),
+        ...(device.type === 'panasonic-aw-ue80' ? {
+          username: String(device.username || '').slice(0, 128),
+          password: String(device.password || '').slice(0, 256)
+        } : {})
       }];
     });
 
-    return { schemaVersion: 2, devices: normalizedDevices };
+    const deviceIds = new Set(normalizedDevices.map((device) => device.id));
+    const rules = (Array.isArray(input.rules) ? input.rules : []).slice(0, 200).flatMap((rule, index) => {
+      if (!rule || !deviceIds.has(String(rule.microphoneSystemId)) || !deviceIds.has(String(rule.cameraId))) return [];
+      const microphoneSystem = normalizedDevices.find((device) => device.id === String(rule.microphoneSystemId));
+      const camera = normalizedDevices.find((device) => device.id === String(rule.cameraId));
+      if (microphoneSystem?.type !== 'shure-mxcw' || camera?.type !== 'panasonic-aw-ue80') return [];
+      const switcher = normalizedDevices.find((device) => device.id === String(rule.switcherId));
+      const seatNumber = Number(rule.seatNumber);
+      const preset = Number(rule.preset);
+      const inputNumber = Number(rule.inputNumber);
+      if (!Number.isSafeInteger(seatNumber) || seatNumber < 1 || !Number.isSafeInteger(preset) || preset < 1 || preset > 100) return [];
+      const hasSwitcherAction = switcher?.type === 'blackmagic-atem' && Number.isSafeInteger(inputNumber) && inputNumber > 0;
+      const id = String(rule.id || `rule-${index + 1}`).slice(0, 80);
+      return [{ id, name: `Sprechstelle ${seatNumber}`, enabled: rule.enabled !== false,
+        microphoneSystemId: String(rule.microphoneSystemId), seatNumber, cameraId: String(rule.cameraId), preset,
+        switcherId: hasSwitcherAction ? switcher.id : '', inputNumber: hasSwitcherAction ? inputNumber : null }];
+    });
+    const debounceValue = Number(input.debounceMs ?? DEFAULT_SETTINGS.debounceMs);
+    const debounceMs = Number.isSafeInteger(debounceValue) ? Math.min(10000, Math.max(0, debounceValue)) : DEFAULT_SETTINGS.debounceMs;
+    const overviewInput = input.overview;
+    const overviewCamera = normalizedDevices.find((device) => device.id === String(overviewInput?.cameraId || '') && device.type === 'panasonic-aw-ue80');
+    const overviewPreset = Number(overviewInput?.preset);
+    const overviewSwitcher = normalizedDevices.find((device) => device.id === String(overviewInput?.switcherId || '') && device.type === 'blackmagic-atem');
+    const overviewInputNumber = Number(overviewInput?.inputNumber);
+    const overview = overviewCamera && Number.isSafeInteger(overviewPreset) && overviewPreset > 0 && overviewPreset <= 100
+      ? { cameraId: overviewCamera.id, preset: overviewPreset,
+        switcherId: overviewSwitcher && Number.isSafeInteger(overviewInputNumber) && overviewInputNumber > 0 ? overviewSwitcher.id : '',
+        inputNumber: overviewSwitcher && Number.isSafeInteger(overviewInputNumber) && overviewInputNumber > 0 ? overviewInputNumber : null }
+      : null;
+    return { schemaVersion: 5, devices: normalizedDevices, rules, debounceMs, overview };
   }
 
   function loadSettingsOnce() {
@@ -110,7 +146,137 @@ function createDeviceService() {
         adapter.port = device.port;
       }
       adapter.name = device.name;
+      if (device.type === 'panasonic-aw-ue80') {
+        adapter.username = device.username;
+        adapter.password = device.password;
+      }
+      if (adapter.deviceType === 'shure-mxcw' && !adapter.ruleListenerAttached) {
+        adapter.on('speaker-change', (event) => handleSpeakerChange(device.id, event));
+        adapter.ruleListenerAttached = true;
+      }
     }
+  }
+
+  let pendingSpeakerTimer = null;
+  let pendingSpeaker = null;
+  let currentAppliedTargetKey = null;
+  let latestExecutionId = 0;
+  let executingTarget = null;
+  const ruleActivity = new Map();
+
+  function clearPendingSpeaker() {
+    clearTimeout(pendingSpeakerTimer);
+    pendingSpeakerTimer = null;
+    if (pendingSpeaker) {
+      for (const [ruleId, activity] of ruleActivity) {
+        if (activity.phase === 'pending' && activity.microphoneSystemId === pendingSpeaker.microphoneSystemId
+          && activity.seatNumber === pendingSpeaker.seatNumber) ruleActivity.delete(ruleId);
+      }
+    }
+    pendingSpeaker = null;
+  }
+
+  async function runRulesForSpeaker(rules) {
+    const tasks = [];
+    for (const rule of rules) {
+      const camera = adapters.get(rule.cameraId);
+      const switcher = rule.switcherId ? adapters.get(rule.switcherId) : null;
+      tasks.push(Promise.allSettled([
+        camera?.recallPreset(rule.preset),
+        switcher?.changeProgramInput(rule.inputNumber)
+      ].filter(Boolean)).then((results) => {
+        const failed = results.filter((result) => result.status === 'rejected');
+        if (failed.length) console.error(`Regel „${rule.name}“ konnte nicht vollständig ausgeführt werden:`, failed.map((result) => result.reason?.message || result.reason).join('; '));
+        return failed.length ? failed : null;
+      }));
+    }
+    const outcomes = await Promise.all(tasks);
+    return outcomes.every((outcome) => !outcome);
+  }
+
+  function getLatestRuleTarget() {
+    const allActiveSpeakers = settings.devices.filter((device) => device.type === 'shure-mxcw')
+      .flatMap((device) => (adapters.get(device.id)?.getStatus().activeSpeakers || [])
+        .map((speaker) => ({ microphoneSystemId: device.id, seatNumber: speaker.seatNumber, activatedAt: speaker.activatedAt })));
+    if (allActiveSpeakers.length === 0 && settings.overview) {
+      const overviewRule = { id: '__overview__', name: 'Overview Kamera', cameraId: settings.overview.cameraId,
+        preset: settings.overview.preset, switcherId: settings.overview.switcherId, inputNumber: settings.overview.inputNumber };
+      const key = `overview:${overviewRule.cameraId}:${overviewRule.preset}:${overviewRule.switcherId}:${overviewRule.inputNumber}`;
+      return { microphoneSystemId: '', seatNumber: 0, rules: [overviewRule], key };
+    }
+    const activeSpeakers = allActiveSpeakers.filter((speaker) => speaker.activatedAt > 0)
+      .sort((a, b) => b.activatedAt - a.activatedAt);
+    for (const speaker of activeSpeakers) {
+      const rules = (settings.rules || []).filter((rule) => rule.enabled
+        && rule.microphoneSystemId === speaker.microphoneSystemId && rule.seatNumber === speaker.seatNumber);
+      if (!rules.length) continue;
+      const actionSignature = rules.map((rule) => `${rule.id}@${rule.cameraId}:${rule.preset}:${rule.switcherId}:${rule.inputNumber}`).sort().join(',');
+      const key = `${speaker.microphoneSystemId}:${speaker.seatNumber}:${actionSignature}`;
+      return { ...speaker, rules, key };
+    }
+    return null;
+  }
+
+  function scheduleLatestRuleTarget() {
+    const target = getLatestRuleTarget();
+    if (executingTarget && executingTarget.key !== target?.key) {
+      latestExecutionId += 1;
+      for (const rule of executingTarget.rules) {
+        if (ruleActivity.get(rule.id)?.phase === 'firing') ruleActivity.delete(rule.id);
+      }
+      executingTarget = null;
+    }
+    if (!target || target.key === currentAppliedTargetKey) {
+      clearPendingSpeaker();
+      return;
+    }
+    if (executingTarget?.key === target.key) {
+      clearPendingSpeaker();
+      return;
+    }
+    if (pendingSpeaker?.key === target.key) return;
+
+    clearPendingSpeaker();
+    pendingSpeaker = target;
+    const startedAt = Date.now();
+    for (const rule of target.rules) {
+      ruleActivity.set(rule.id, { phase: 'pending', microphoneSystemId: target.microphoneSystemId, seatNumber: target.seatNumber,
+        startedAt, delayMs: settings.debounceMs, updatedAt: startedAt });
+    }
+    pendingSpeakerTimer = setTimeout(() => {
+      pendingSpeakerTimer = null;
+      const candidate = pendingSpeaker;
+      pendingSpeaker = null;
+      const latestTarget = getLatestRuleTarget();
+      if (!candidate || latestTarget?.key !== candidate.key) {
+        if (candidate) for (const rule of candidate.rules) ruleActivity.delete(rule.id);
+        scheduleLatestRuleTarget();
+        return;
+      }
+      const firedAt = Date.now();
+      for (const rule of candidate.rules) ruleActivity.set(rule.id, { phase: 'firing', updatedAt: firedAt });
+      const executionId = ++latestExecutionId;
+      executingTarget = { key: candidate.key, rules: candidate.rules };
+      runRulesForSpeaker(candidate.rules).then((succeeded) => {
+        if (executionId !== latestExecutionId) return;
+        executingTarget = null;
+        if (succeeded) currentAppliedTargetKey = candidate.key;
+        const completedAt = Date.now();
+        for (const rule of candidate.rules) ruleActivity.set(rule.id, { phase: succeeded ? 'applied' : 'failed', updatedAt: completedAt,
+          pulseUntil: completedAt + (succeeded ? 1200 : 2400), message: succeeded ? 'Regel ausgeführt' : 'Aktion fehlgeschlagen' });
+      }).catch((error) => {
+        if (executionId !== latestExecutionId) return;
+        executingTarget = null;
+        console.error('Regelausführung fehlgeschlagen:', error);
+        const failedAt = Date.now();
+        for (const rule of candidate.rules) ruleActivity.set(rule.id, { phase: 'failed', updatedAt: failedAt, pulseUntil: failedAt + 2400 });
+      });
+    }, settings.debounceMs);
+  }
+
+  function handleSpeakerChange(_microphoneSystemId, event) {
+    if (event.active && !event.activatedAt) return;
+    scheduleLatestRuleTarget();
   }
 
   function getSettings() {
@@ -132,13 +298,30 @@ function createDeviceService() {
     return getSettings();
   }
 
+  function setMicrophoneStatus(microphoneSystemId, seatNumber, active) {
+    loadSettingsOnce();
+    const system = settings.devices.find((device) => device.id === microphoneSystemId && device.type === 'shure-mxcw');
+    if (!system) throw new Error('Das ausgewählte MXCW-System wurde nicht gefunden.');
+    const adapter = adapters.get(system.id);
+    return adapter.setSpeakerStatus(seatNumber, Boolean(active));
+  }
+
   return {
     getSettings,
     saveSettings,
+    setMicrophoneStatus,
     getStatus() {
       loadSettingsOnce();
+      const now = Date.now();
+      for (const [ruleId, activity] of ruleActivity) {
+        if (activity.pulseUntil && activity.pulseUntil <= now) ruleActivity.delete(ruleId);
+      }
       return {
-        devices: settings.devices.map((device) => ({ ...adapters.get(device.id).getStatus(), ...device })),
+        devices: settings.devices.map((device) => {
+          const { username, password, ...publicDevice } = device;
+          return { ...adapters.get(device.id).getStatus(), ...publicDevice };
+        }),
+        ruleActivity: Object.fromEntries(ruleActivity),
         tcpServer: tcpServer.getStatus(),
         mode: 'setup'
       };
@@ -158,6 +341,10 @@ function createDeviceService() {
       return { ok: devices.every((device) => device.ok), devices, status: this.getStatus() };
     },
     async disconnect() {
+      clearPendingSpeaker();
+      currentAppliedTargetKey = null;
+      latestExecutionId += 1;
+      executingTarget = null;
       await Promise.all([...adapters.values()].map((adapter) => adapter.disconnect()));
       tcpServer.stop();
     }

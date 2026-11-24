@@ -30,7 +30,6 @@ function makeId() {
 
 function App() {
   const [activeTab, setActiveTab] = useState('Übersicht');
-  const [automatic, setAutomatic] = useState(false);
   const [settings, setSettings] = useState(defaultSettings);
   const [status, setStatus] = useState(emptyStatus);
   const [notice, setNotice] = useState('Noch keine Geräteverbindung geprüft.');
@@ -50,11 +49,28 @@ function App() {
     return () => clearInterval(refreshTimer);
   }, []);
 
+  useEffect(() => {
+    if (!['Szenen', 'Mikrofone'].includes(activeTab) || !window.ptzControl) return undefined;
+    let mounted = true;
+    const refreshActivity = () => window.ptzControl.getStatus().then((currentStatus) => {
+      if (mounted) setStatus(currentStatus);
+    }).catch(() => {});
+    refreshActivity();
+    const activityTimer = setInterval(refreshActivity, activeTab === 'Szenen' ? 100 : 300);
+    return () => { mounted = false; clearInterval(activityTimer); };
+  }, [activeTab]);
+
   const updateDevice = (id, field, value) => {
     setSettings((current) => ({
       ...current,
       devices: current.devices.map((device) => device.id === id ? { ...device, [field]: value } : device)
     }));
+  };
+
+  const updateOverview = (field, value) => {
+    setSettings((current) => ({ ...current, overview: {
+      cameraId: '', preset: 1, switcherId: '', inputNumber: 1, ...(current.overview || {}), [field]: value
+    } }));
   };
 
   const persistStructureChange = async (nextSettings, successMessage) => {
@@ -124,6 +140,37 @@ function App() {
     }
   };
 
+  const saveRules = async (rules, debounceMs = settings.debounceMs) => {
+    const nextSettings = { ...settings, rules, debounceMs: Number(debounceMs) };
+    setSettings(nextSettings);
+    if (!window.ptzControl) return setNotice('Regeln können nur in der Electron-App gespeichert werden.');
+    setBusy(true);
+    try {
+      const saved = await window.ptzControl.saveSettings(nextSettings);
+      setSettings(saved);
+      setNotice('Regeln und Entprellzeit gespeichert.');
+    } catch (error) {
+      setNotice(`Regeln konnten nicht gespeichert werden: ${error.message}`);
+    } finally { setBusy(false); }
+  };
+  const rules = settings.rules || [];
+  const automatic = rules.some((rule) => rule.enabled);
+  const toggleAutomation = () => saveRules(rules.map((rule) => ({ ...rule, enabled: !automatic })));
+
+  const addRule = () => {
+    const microphoneSystem = settings.devices.find((device) => device.type === mxcwType);
+    const camera = settings.devices.find((device) => device.type === cameraType);
+    if (!microphoneSystem || !camera) {
+      setNotice('Für eine Regel werden mindestens ein MXCW-System und eine Kamera benötigt.');
+      setActiveTab('Einstellungen');
+      return;
+    }
+    const rule = { id: makeId(), name: `Sprechstelle ${(settings.rules || []).length + 1}`, enabled: true,
+      microphoneSystemId: microphoneSystem.id, seatNumber: 1, cameraId: camera.id, preset: 1,
+      switcherId: settings.devices.find((device) => device.type === atemType)?.id || '', inputNumber: 1 };
+    saveRules([...(settings.rules || []), rule]);
+  };
+
   const statusFor = (device) => status.devices.find((item) => item.id === device.id) || { ...device, state: 'disconnected' };
   const cameras = settings.devices.filter((device) => device.type === cameraType);
   const microphoneSystems = settings.devices.filter((device) => device.type === mxcwType);
@@ -140,8 +187,8 @@ function App() {
     </aside>
     <main className="main-content">
       <header className="topbar"><div className="breadcrumb">Steuerzentrale <span>/</span> <b>{activeTab}</b></div><div className="top-actions"><span className="network"><i className={`dot ${onlineCameras || onlineMxcw ? 'green' : 'gray'}`} />{onlineCameras || onlineMxcw ? 'Geräte erreichbar' : 'Keine Verbindung'}</span><button className="avatar">JS</button></div></header>
-      {activeTab === 'Einstellungen' ? <SettingsPage settings={settings} updateDevice={updateDevice} addDevice={addDevice} removeDevice={removeDevice} statusFor={statusFor} onSave={saveSettings} busy={busy} notice={notice} /> : <Dashboard
-        activeTab={activeTab} setActiveTab={setActiveTab} automatic={automatic} setAutomatic={setAutomatic}
+      {activeTab === 'Einstellungen' ? <SettingsPage settings={settings} updateDevice={updateDevice} updateOverview={updateOverview} addDevice={addDevice} removeDevice={removeDevice} statusFor={statusFor} onSave={saveSettings} busy={busy} notice={notice} /> : activeTab === 'Szenen' ? <RulesPage settings={settings} status={status} saveRules={saveRules} addRule={addRule} busy={busy} notice={notice} /> : activeTab === 'Mikrofone' ? <MicrophonesPage microphoneSystems={microphoneSystems} statusFor={statusFor} /> : <Dashboard
+        activeTab={activeTab} setActiveTab={setActiveTab} automatic={automatic} onToggleAutomation={toggleAutomation} rules={rules}
         cameras={cameras} microphoneSystems={microphoneSystems} switchers={switchers} statusFor={statusFor} onlineCameras={onlineCameras} onlineMxcw={onlineMxcw}
         onConnect={connectDevices} busy={busy} notice={notice}
       />}
@@ -149,7 +196,100 @@ function App() {
   </div>;
 }
 
-function SettingsPage({ settings, updateDevice, addDevice, removeDevice, statusFor, onSave, busy, notice }) {
+function MicrophonesPage({ microphoneSystems, statusFor }) {
+  const [pendingSeat, setPendingSeat] = useState('');
+  const [actionNotice, setActionNotice] = useState('');
+  const activeSpeakers = microphoneSystems.flatMap((system) => (statusFor(system).activeSpeakers || [])
+    .map((speaker) => ({ ...speaker, systemId: system.id, systemName: system.name })))
+    .sort((a, b) => (a.activatedAt || 0) - (b.activatedAt || 0));
+  const connectedSystems = microphoneSystems.filter((system) => statusFor(system).state === 'connected').length;
+  const deactivate = async (speaker) => {
+    const key = `${speaker.systemId}-${speaker.seatNumber}`;
+    setPendingSeat(key);
+    setActionNotice('');
+    try {
+      if (!window.ptzControl) throw new Error('Mikrofonsteuerung ist nur in der Electron-App verfügbar.');
+      const result = await window.ptzControl.setMicrophoneStatus(speaker.systemId, speaker.seatNumber, false);
+      setActionNotice(result.message);
+    } catch (error) {
+      setActionNotice(`Sprechstelle ${speaker.seatNumber} konnte nicht deaktiviert werden: ${error.message}`);
+    } finally { setPendingSeat(''); }
+  };
+
+  return <div className="page-wrap">
+    <section className="welcome-row"><div><div className="eyebrow">SHURE MXCW · {connectedSystems} SYSTEME VERBUNDEN</div><h1>Aktive Mikrofone</h1><p>Die Liste folgt der Aktivierungsreihenfolge und aktualisiert sich laufend.</p></div><span className="active-mic-count">{String(activeSpeakers.length).padStart(2, '0')} <small>AKTIV</small></span></section>
+    {activeSpeakers.length ? <section className="active-mic-panel"><div className="active-mic-table-head"><span>REIHENFOLGE</span><span>SPRECHSTELLE</span><span>MXCW-SYSTEM</span><span>AKTION</span></div><div className="active-mic-list">{activeSpeakers.map((speaker, index) => {
+      const key = `${speaker.systemId}-${speaker.seatNumber}`;
+      return <article className="active-mic-row" key={key}>
+      <span className="activation-rank">{String(index + 1).padStart(2, '0')}</span>
+      <div className="active-mic-identity"><span className="speaker-seat">{speaker.seatNumber}</span><div><b>{speaker.name}</b><small>Sprechstelle {speaker.seatNumber}</small></div></div>
+      <span className="active-mic-system">{speaker.systemName}</span>
+      <button className="mic-deactivate-button" disabled={Boolean(pendingSeat)} onClick={() => deactivate(speaker)}>{pendingSeat === key ? 'Schaltet aus …' : 'Deaktivieren'}</button>
+    </article>;
+    })}</div></section> : <section className="microphone-empty"><div className="mic-orbit"><span>⌁</span></div><b>{connectedSystems ? 'Keine aktive Sprechstelle - zeige Totale' : 'Warte auf Verbindung'}</b><p>{microphoneSystems.length ? 'Aktive Mikrofone werden hier nach ihrer Aktivierung aufgeführt.' : 'Füge zuerst ein Shure MXCW-System in den Geräteeinstellungen hinzu.'}</p></section>}
+    {actionNotice && <div className={`mic-action-notice ${actionNotice.includes('konnte nicht') ? 'error' : ''}`}>{actionNotice}</div>}
+  </div>;
+}
+
+function RulesPage({ settings, status, saveRules, addRule, busy, notice }) {
+  const rules = settings.rules || [];
+  const [draftRules, setDraftRules] = useState(rules);
+  const [debounceDraft, setDebounceDraft] = useState(String(settings.debounceMs ?? 1500));
+  useEffect(() => {
+    setDraftRules(rules);
+    setDebounceDraft(String(settings.debounceMs ?? 1500));
+  }, [settings.rules, settings.debounceMs]);
+  const devices = settings.devices || [];
+  const cameras = devices.filter((device) => device.type === cameraType);
+  const microphones = devices.filter((device) => device.type === mxcwType);
+  const switchers = devices.filter((device) => device.type === atemType);
+  const update = (id, field, value) => setDraftRules((current) => current.map((rule) => rule.id === id ? { ...rule, [field]: value } : rule));
+  const saveDrafts = () => {
+    const delay = Number(debounceDraft);
+    if (!Number.isSafeInteger(delay) || delay < 0 || delay > 10000) return;
+    const valid = draftRules.every((rule) => Number.isSafeInteger(Number(rule.seatNumber)) && Number(rule.seatNumber) > 0
+      && Number.isSafeInteger(Number(rule.preset)) && Number(rule.preset) > 0
+      && (!rule.switcherId || (Number.isSafeInteger(Number(rule.inputNumber)) && Number(rule.inputNumber) > 0)));
+    if (!valid) return;
+    saveRules(draftRules.map((rule) => ({ ...rule, name: `Sprechstelle ${Number(rule.seatNumber)}`, seatNumber: Number(rule.seatNumber), preset: Number(rule.preset), inputNumber: Number(rule.inputNumber) || 1 })), delay);
+  };
+  return <div className="page-wrap">
+    <section className="welcome-row"><div><div className="eyebrow">AUTOMATISIERUNG · {rules.length} REGELN</div><h1>Szenenregeln</h1><p>Die jüngste aktive Sprechstelle bestimmt das Preset. Beim Ausschalten wird zur vorherigen aktiven Sprechstelle zurückgekehrt.</p></div><button className="button primary" disabled={busy || !microphones.length || !cameras.length} onClick={addRule}>＋ Regel hinzufügen</button></section>
+    <section className="debounce-setting"><div><b>Globale Entprellzeit</b><p>Eine Aktivierung muss so lange bestehen bleiben, bevor Kamera- und ATEM-Befehle gesendet werden. Wird das Mikrofon vorher ausgeschaltet, entfällt der Wechsel.</p></div><label><span>Verzögerung</span><div className="delay-input"><input type="number" min="0" max="10000" step="100" value={debounceDraft} onChange={(event) => setDebounceDraft(event.target.value)} /><small>ms</small></div></label></section>
+    <section className="automation-note"><b>Kamerazugang</b><span>Für Kameras mit aktivierter Anmeldung müssen Benutzername und Passwort in den Geräteeinstellungen hinterlegt sein. AW-UE80 Presets 1 bis 100 werden beim Aktivieren der Regel abgerufen.</span></section>
+    {draftRules.length ? <div className="rule-list">{draftRules.map((rule) => {
+      const activity = status.ruleActivity?.[rule.id];
+      const progress = activity?.phase === 'pending' && activity.delayMs > 0
+        ? Math.min(100, Math.max(0, ((Date.now() - activity.startedAt) / activity.delayMs) * 100)) : 0;
+      const activityClass = activity?.phase === 'pending' ? 'activity-pending'
+        : activity?.phase === 'firing' ? 'activity-firing'
+        : activity?.phase === 'applied' ? 'activity-applied' : activity?.phase === 'failed' ? 'activity-failed' : '';
+      const activityTitle = activity?.phase === 'pending' ? 'Entprellzeit läuft'
+        : activity?.phase === 'firing' ? 'Regel wird ausgeführt'
+          : activity?.phase === 'applied' ? 'Regel wurde ausgeführt'
+            : activity?.phase === 'failed' ? 'Regelausführung fehlgeschlagen' : '';
+      return <section className={`rule-card ${activityClass}`} style={{ '--rule-progress': `${progress}%` }} title={activityTitle} key={rule.id}>
+      <div className="rule-fields">
+        <div className="rule-title"><small>REGEL</small><h2>Sprechstelle {Number(rule.seatNumber) > 0 ? rule.seatNumber : '…'}</h2></div>
+        <label>MXCW-System<select value={rule.microphoneSystemId} onChange={(event) => update(rule.id, 'microphoneSystemId', event.target.value)}>{microphones.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}</select></label>
+        <label>Sprechstelle Nr.<input type="number" min="1" value={rule.seatNumber} onChange={(event) => update(rule.id, 'seatNumber', event.target.value)} /></label>
+        <label>Kamera<select value={rule.cameraId} onChange={(event) => update(rule.id, 'cameraId', event.target.value)}>{cameras.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}</select></label>
+        <label>Preset<input type="number" min="1" max="100" value={rule.preset} onChange={(event) => update(rule.id, 'preset', event.target.value)} /></label>
+        <label>ATEM-Mischer<select value={rule.switcherId || ''} onChange={(event) => update(rule.id, 'switcherId', event.target.value)}><option value="">Keine Umschaltung</option>{switchers.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}</select></label>
+        <label>ATEM-Eingang<input type="number" min="1" value={rule.inputNumber ?? ''} disabled={!rule.switcherId} onChange={(event) => update(rule.id, 'inputNumber', event.target.value)} /></label>
+        <label className="rule-enabled"><span>Status</span><span className="rule-enabled-choice"><input type="checkbox" checked={rule.enabled} disabled={busy} onChange={(event) => update(rule.id, 'enabled', event.target.checked)} /> Aktiv</span></label>
+        <button className="remove-device rule-remove" disabled={busy} onClick={() => setDraftRules((current) => current.filter((item) => item.id !== rule.id))}>Entfernen</button>
+      </div>
+    </section>;
+    })}</div> : <section className="empty-list"><b>Noch keine Szenenregeln angelegt</b><button disabled={!microphones.length || !cameras.length} onClick={addRule}>Erste Regel erstellen →</button></section>}
+    <footer className="notice"><span>ⓘ</span>{notice}<button disabled={busy || !Number.isSafeInteger(Number(debounceDraft)) || Number(debounceDraft) < 0 || Number(debounceDraft) > 10000 || !draftRules.every((rule) => Number.isSafeInteger(Number(rule.seatNumber)) && Number(rule.seatNumber) > 0 && Number.isSafeInteger(Number(rule.preset)) && Number(rule.preset) > 0 && (!rule.switcherId || (Number.isSafeInteger(Number(rule.inputNumber)) && Number(rule.inputNumber) > 0)))} onClick={saveDrafts}>Regeln speichern →</button></footer>
+  </div>;
+}
+
+function SettingsPage({ settings, updateDevice, updateOverview, addDevice, removeDevice, statusFor, onSave, busy, notice }) {
+  const cameras = settings.devices.filter((device) => device.type === cameraType);
+  const switchers = settings.devices.filter((device) => device.type === atemType);
+  const overview = settings.overview || {};
   return <div className="page-wrap">
     <section className="welcome-row"><div><div className="eyebrow">VERBINDUNGEN · {settings.devices.length} GERÄTE</div><h1>Geräte einrichten</h1><p>Geräte hinzufügen, Adressen pflegen und Verbindungseinstellungen speichern.</p></div><button className="button primary" disabled={busy} onClick={onSave}>{busy ? 'Speichert …' : 'Einstellungen speichern'}</button></section>
     <div className="settings-grid">
@@ -161,16 +301,23 @@ function SettingsPage({ settings, updateDevice, addDevice, removeDevice, statusF
           <label>Gerätename<input value={device.name} maxLength="80" onChange={(event) => updateDevice(device.id, 'name', event.target.value)} /></label>
           <label>IP-Adresse oder Hostname<input value={device.host} maxLength="255" placeholder="z. B. 192.168.1.81" onChange={(event) => updateDevice(device.id, 'host', event.target.value)} /></label>
           <label>Steuerport<input type="number" min="1" max="65535" value={device.port} onChange={(event) => updateDevice(device.id, 'port', event.target.value)} /></label>
+          {camera && <><label>Kamera-Benutzername<input autoComplete="username" value={device.username || ''} onChange={(event) => updateDevice(device.id, 'username', event.target.value)} /></label><label>Kamera-Passwort<input type="password" autoComplete="new-password" value={device.password || ''} onChange={(event) => updateDevice(device.id, 'password', event.target.value)} /></label></>}
           <p className="field-help">{camera ? 'Der Verbindungstest prüft, ob der TCP-Port der Kamera erreichbar ist.' : switcher ? 'Verbindung zum ATEM über das native UDP-Protokoll. Standardport: 9910.' : 'MXCW nutzt TCP mit ASCII-Steuerstrings. Aktive Sprechstellen und Statusänderungen werden live erfasst.'}</p>
         </section>;
       })}
+      <section className="settings-card overview-settings-card"><div className="eyebrow">AUTOMATISIERUNG</div><h2>Overview Kamera</h2><p className="field-help">Wird aktiviert, wenn keine Sprechstelle mehr aktiv ist. Die globale Entprellzeit gilt auch für die Rückkehr zur Übersicht.</p>
+        <label>Kamera<select value={overview.cameraId || ''} onChange={(event) => updateOverview('cameraId', event.target.value)}><option value="">Keine Übersicht festgelegt</option>{cameras.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}</select></label>
+        <label>Preset<input type="number" min="1" max="100" value={overview.preset ?? 1} disabled={!overview.cameraId} onChange={(event) => updateOverview('preset', event.target.value)} /></label>
+        <label>ATEM-Mischer<select value={overview.switcherId || ''} onChange={(event) => updateOverview('switcherId', event.target.value)}><option value="">Keine ATEM-Umschaltung</option>{switchers.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}</select></label>
+        <label>ATEM-Program-Eingang<input type="number" min="1" value={overview.inputNumber ?? 1} disabled={!overview.switcherId} onChange={(event) => updateOverview('inputNumber', event.target.value)} /></label>
+      </section>
       <section className="settings-card add-device-card"><div className="eyebrow">GERÄTE ERWEITERN</div><h2>Gerät hinzufügen</h2><p className="field-help">Füge Kameras, MXCW-Systeme und ATEM-Mischer hinzu.</p><div className="add-device-actions"><button className="button secondary" disabled={busy} onClick={() => addDevice(cameraType)}>＋ Panasonic AW-UE80</button><button className="button secondary" disabled={busy} onClick={() => addDevice(mxcwType)}>＋ Shure MXCW</button><button className="button secondary" disabled={busy} onClick={() => addDevice(atemType)}>＋ Blackmagic ATEM</button></div></section>
     </div>
     <footer className="notice"><span>ⓘ</span>{notice}<button onClick={onSave}>Speichern →</button></footer>
   </div>;
 }
 
-function Dashboard({ activeTab, setActiveTab, automatic, setAutomatic, cameras, microphoneSystems, switchers, statusFor, onlineCameras, onlineMxcw, onConnect, busy, notice }) {
+function Dashboard({ activeTab, setActiveTab, automatic, onToggleAutomation, rules, cameras, microphoneSystems, switchers, statusFor, onlineCameras, onlineMxcw, onConnect, busy, notice }) {
   const mxcw = microphoneSystems[0];
   const mxcwStatus = mxcw ? statusFor(mxcw) : null;
   const activeSpeakers = microphoneSystems.flatMap((system) => (statusFor(system).activeSpeakers || []).map((speaker) => ({ ...speaker, systemId: system.id, systemName: system.name })))
@@ -193,7 +340,7 @@ function Dashboard({ activeTab, setActiveTab, automatic, setAutomatic, cameras, 
       return <article className="switcher-card" key={device.id}><div className="switcher-icon">▣</div><div className="switcher-info"><strong>{device.name}</strong><small>{device.host || 'IP-Adresse nicht konfiguriert'} · UDP {device.port}</small><span>{deviceStatus.error || statusLabel(deviceStatus.state)}</span></div><StatusPill state={deviceStatus.state} /></article>;
     })}</section> : <section className="empty-list"><b>Noch kein ATEM-Mischer eingerichtet</b><button onClick={() => setActiveTab('Einstellungen')}>ATEM hinzufügen →</button></section>}
     <section className="bottom-grid"><article className="panel speaker-panel"><div className="panel-head"><div><div className="eyebrow">SHURE MXCW</div><h2>Mikrofon-Aktivität</h2></div>{mxcwStatus ? <StatusPill state={mxcwStatus.state} /> : <span className="status-pill muted">Nicht eingerichtet</span>}</div><div className={activeSpeakers.length ? 'speaker-activity-list' : 'empty-state'}>{activeSpeakers.length ? activeSpeakers.map((speaker, index) => { const isLatestKnown = speaker.activatedAt > 0 && index === activeSpeakers.length - 1; return <div className={`speaker-activity-row ${isLatestKnown ? 'current' : ''}`} key={`${speaker.systemId}-${speaker.seatNumber}`}><span className="speaker-seat">{speaker.seatNumber}</span><span className="speaker-identity"><b>{speaker.name}</b><small>{speaker.systemName}</small></span>{isLatestKnown && <em>LETZTER AKTIVER</em>}</div>; }) : <><div className="mic-orbit"><span>⌁</span></div><b>{mxcwStatus?.state === 'connected' ? 'Keine aktive Sprechstelle' : 'Warte auf Verbindung'}</b><p>{microphoneSystems.length > 1 ? `${microphoneSystems.length} MXCW-Systeme eingerichtet.` : mxcw ? 'Aktive Sprechstellen erscheinen hier.' : 'Füge in den Geräteeinstellungen ein MXCW-System hinzu.'}</p></>}</div><div className="panel-foot"><span>{mxcw?.host || 'MXCW nicht eingerichtet'}</span><b>TCP&nbsp; {mxcw?.port || 2202}</b></div></article>
-      <article className="panel automation-panel"><div className="panel-head"><div><div className="eyebrow">KAMERAFÜHRUNG</div><h2>Automatische Steuerung</h2></div><button className={`toggle ${automatic ? 'on' : ''}`} onClick={() => setAutomatic(!automatic)} aria-label="Automatik umschalten"><i /></button></div><div className="automation-graphic"><div className="flow-node mic-node"><span>⌁</span><small>MIKROFON</small></div><div className="flow-line"><i /></div><div className="flow-rule"><span>✦</span><small>REGEL</small></div><div className="flow-line"><i /></div><div className="flow-node cam-node"><span>◎</span><small>KAMERA</small></div></div><div className="rule-summary"><span><b>Aktive Sprecherregel</b><small>Wird nach der Protokollintegration eingerichtet</small></span><button disabled>Demnächst</button></div></article>
+      <article className="panel automation-panel"><div className="panel-head"><div><div className="eyebrow">KAMERAFÜHRUNG</div><h2>Automatische Steuerung</h2></div><button className={`toggle ${automatic ? 'on' : ''}`} onClick={onToggleAutomation} aria-label="Automatik umschalten"><i /></button></div><div className="automation-graphic"><div className="flow-node mic-node"><span>⌁</span><small>MIKROFON</small></div><div className="flow-line"><i /></div><div className="flow-rule"><span>✦</span><small>REGEL</small></div><div className="flow-line"><i /></div><div className="flow-node cam-node"><span>◎</span><small>KAMERA</small></div></div><div className="rule-summary"><span><b>{rules.filter((rule) => rule.enabled).length} aktive Regeln</b><small>{rules.length ? 'Bei Sprechstellen-Aktivierung' : 'Noch keine Regeln eingerichtet'}</small></span><button onClick={() => setActiveTab('Szenen')}>Regeln bearbeiten <span>→</span></button></div></article>
     </section>
     <footer className="notice"><span>ⓘ</span>{notice}<button onClick={() => setActiveTab('Einstellungen')}>Einrichtung öffnen →</button></footer>
   </div>;

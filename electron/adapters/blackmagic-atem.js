@@ -80,6 +80,13 @@ class BlackmagicAtemAdapter {
     this.state = 'disconnected';
     await client.destroy().catch(() => {});
   }
+
+  async changeProgramInput(inputNumber) {
+    if (!this.client || this.state !== 'connected') throw new Error(`${this.name} ist nicht verbunden.`);
+    const input = Number(inputNumber);
+    if (!Number.isSafeInteger(input) || input < 1) throw new Error('ATEM-Eingang muss eine positive Nummer sein.');
+    await this.client.changeProgramInput(input);
+  }
 }
 
 module.exports = { BlackmagicAtemAdapter };
