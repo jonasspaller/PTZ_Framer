@@ -7,7 +7,7 @@ const defaultSettings = {
     { id: 'camera-1', type: 'panasonic-aw-ue80', name: 'Kamera 1', host: '192.168.1.81', port: 80 },
     { id: 'camera-2', type: 'panasonic-aw-ue80', name: 'Kamera 2', host: '192.168.1.82', port: 80 },
     { id: 'mxcw-1', type: 'shure-mxcw', name: 'Shure MXCW', host: '', port: 2202 },
-    { id: 'atem-1', type: 'blackmagic-atem', name: 'Blackmagic ATEM', host: '', port: 9910 }
+    { id: 'atem-1', type: 'blackmagic-atem', name: 'Blackmagic ATEM', host: '', port: 9910, inputCount: 4 }
   ]
 };
 
@@ -50,13 +50,13 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!['Szenen', 'Mikrofone'].includes(activeTab) || !window.ptzControl) return undefined;
+    if (!['Szenen', 'Mikrofone', 'Videomischer'].includes(activeTab) || !window.ptzControl) return undefined;
     let mounted = true;
     const refreshActivity = () => window.ptzControl.getStatus().then((currentStatus) => {
       if (mounted) setStatus(currentStatus);
     }).catch(() => {});
     refreshActivity();
-    const activityTimer = setInterval(refreshActivity, activeTab === 'Szenen' ? 100 : 300);
+    const activityTimer = setInterval(refreshActivity, activeTab === 'Szenen' ? 100 : 250);
     return () => { mounted = false; clearInterval(activityTimer); };
   }, [activeTab]);
 
@@ -99,7 +99,8 @@ function App() {
       type,
       name: camera ? `Kamera ${count}` : switcher ? `Blackmagic ATEM ${count}` : `Shure MXCW ${count}`,
       host: '',
-      port: camera ? 80 : switcher ? 9910 : 2202
+      port: camera ? 80 : switcher ? 9910 : 2202,
+      ...(switcher ? { inputCount: 4 } : {})
     };
     const nextSettings = { ...settings, devices: [...settings.devices, device] };
     persistStructureChange(nextSettings, `${device.name} hinzugefügt und gespeichert. Bitte IP-Adresse eintragen.`);
@@ -182,17 +183,57 @@ function App() {
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark"><span /></div><div><strong>FRAME</strong><small>CAMERA CONTROL</small></div></div>
       <div className="workspace-label">STEUERZENTRALE</div>
-      <nav>{['Übersicht', 'Kameras', 'Mikrofone', 'Szenen', 'Einstellungen'].map((item, index) => <button key={item} className={`nav-item ${activeTab === item ? 'selected' : ''}`} onClick={() => setActiveTab(item)}><span className="nav-icon">{['◫', '◎', '⌁', '▦', '⚙'][index]}</span>{item}{item === 'Kameras' && <em>{cameras.length}</em>}</button>)}</nav>
+      <nav>{['Übersicht', 'Kameras', 'Videomischer', 'Mikrofone', 'Szenen', 'Einstellungen'].map((item, index) => <button key={item} className={`nav-item ${activeTab === item ? 'selected' : ''}`} onClick={() => setActiveTab(item)}><span className="nav-icon">{['◫', '◎', '▣', '⌁', '▦', '⚙'][index]}</span>{item}{item === 'Kameras' && <em>{cameras.length}</em>}</button>)}</nav>
       <div className="sidebar-bottom"><div className="connection-label"><i className={`dot ${onlineCameras || onlineMxcw ? 'green' : 'gray'}`} />{onlineCameras || onlineMxcw ? 'Geräte erreichbar' : 'System offline'}</div><div className="version">PTZ MIC CONTROL <span>v0.1.0</span></div></div>
     </aside>
     <main className="main-content">
       <header className="topbar"><div className="breadcrumb">Steuerzentrale <span>/</span> <b>{activeTab}</b></div><div className="top-actions"><span className="network"><i className={`dot ${onlineCameras || onlineMxcw ? 'green' : 'gray'}`} />{onlineCameras || onlineMxcw ? 'Geräte erreichbar' : 'Keine Verbindung'}</span><button className="avatar">JS</button></div></header>
-      {activeTab === 'Einstellungen' ? <SettingsPage settings={settings} updateDevice={updateDevice} updateOverview={updateOverview} addDevice={addDevice} removeDevice={removeDevice} statusFor={statusFor} onSave={saveSettings} busy={busy} notice={notice} /> : activeTab === 'Szenen' ? <RulesPage settings={settings} status={status} saveRules={saveRules} addRule={addRule} busy={busy} notice={notice} /> : activeTab === 'Mikrofone' ? <MicrophonesPage microphoneSystems={microphoneSystems} statusFor={statusFor} /> : activeTab === 'Kameras' ? <CamerasPage cameras={cameras} statusFor={statusFor} /> : <Dashboard
+      {activeTab === 'Einstellungen' ? <SettingsPage settings={settings} updateDevice={updateDevice} updateOverview={updateOverview} addDevice={addDevice} removeDevice={removeDevice} statusFor={statusFor} onSave={saveSettings} busy={busy} notice={notice} /> : activeTab === 'Szenen' ? <RulesPage settings={settings} status={status} saveRules={saveRules} addRule={addRule} busy={busy} notice={notice} /> : activeTab === 'Mikrofone' ? <MicrophonesPage microphoneSystems={microphoneSystems} statusFor={statusFor} /> : activeTab === 'Kameras' ? <CamerasPage cameras={cameras} statusFor={statusFor} /> : activeTab === 'Videomischer' ? <VideoMixerPage switchers={switchers} statusFor={statusFor} /> : <Dashboard
         activeTab={activeTab} setActiveTab={setActiveTab} automatic={automatic} onToggleAutomation={toggleAutomation} rules={rules}
         cameras={cameras} microphoneSystems={microphoneSystems} switchers={switchers} statusFor={statusFor} onlineCameras={onlineCameras} onlineMxcw={onlineMxcw}
         onConnect={connectDevices} busy={busy} notice={notice}
       />}
     </main>
+  </div>;
+}
+
+function VideoMixerPage({ switchers, statusFor }) {
+  const [busySwitcher, setBusySwitcher] = useState('');
+  const [notices, setNotices] = useState({});
+  const changeProgram = async (switcher, inputNumber) => {
+    if (!window.ptzControl) return setNotices((current) => ({ ...current, [switcher.id]: 'ATEM-Steuerung ist nur in der Electron-App verfügbar.' }));
+    setBusySwitcher(switcher.id);
+    setNotices((current) => ({ ...current, [switcher.id]: '' }));
+    try {
+      await window.ptzControl.setAtemProgramInput(switcher.id, inputNumber);
+      setNotices((current) => ({ ...current, [switcher.id]: `Eingang ${inputNumber} ist jetzt Program.` }));
+    } catch (error) { setNotices((current) => ({ ...current, [switcher.id]: error.message })); }
+    finally { setBusySwitcher(''); }
+  };
+
+  return <div className="page-wrap">
+    <section className="welcome-row"><div><div className="eyebrow">BLACKMAGIC DESIGN · PROGRAM / PREVIEW</div><h1>Videomischer</h1><p>Wähle den Program-Eingang. Die Umrandung zeigt den aktuellen Program- und Preview-Status des ATEM.</p></div></section>
+    {switchers.length ? <section className="atem-mixer-list">{switchers.map((switcher) => {
+      const mixerStatus = statusFor(switcher);
+      const inputCount = switcher.inputCount === 8 ? 8 : 4;
+      const available = mixerStatus.state === 'connected';
+      return <article className="atem-mixer-card" key={switcher.id}>
+        <div className="atem-mixer-head"><div><div className="eyebrow">{mixerStatus.productIdentifier || 'BLACKMAGIC ATEM'} · {switcher.host || 'IP NICHT KONFIGURIERT'}</div><h2>{switcher.name}</h2></div><StatusPill state={mixerStatus.state} /></div>
+        <div className="atem-input-legend"><span><i className="legend-program" /> Program / On Air</span><span><i className="legend-preview" /> Preview</span><small>{inputCount} konfigurierte Eingänge</small></div>
+        <div className={`atem-input-grid inputs-${inputCount}`}>{Array.from({ length: inputCount }, (_, index) => {
+          const inputNumber = index + 1;
+          const program = mixerStatus.programInput === inputNumber;
+          const preview = mixerStatus.previewInput === inputNumber;
+          return <button key={inputNumber} className={`atem-input-button ${program ? 'program-on' : ''} ${preview ? 'preview-on' : ''}`}
+            disabled={!available || Boolean(busySwitcher)} onClick={() => changeProgram(switcher, inputNumber)}>
+            <b>{String(inputNumber).padStart(2, '0')}</b><span>Input {inputNumber}</span>
+            {(program || preview) && <small>{program && preview ? 'PROGRAM · PREVIEW' : program ? 'ON AIR' : 'PREVIEW'}</small>}
+          </button>;
+        })}</div>
+        {notices[switcher.id] && <div className="atem-mixer-notice">{notices[switcher.id]}</div>}
+        {!available && <p className="atem-disconnected-hint">Verbinde den ATEM über die Geräteeinstellungen, um Eingänge umzuschalten.</p>}
+      </article>;
+    })}</section> : <section className="empty-list"><b>Noch kein ATEM-Mischer eingerichtet</b></section>}
   </div>;
 }
 
@@ -391,8 +432,9 @@ function SettingsPage({ settings, updateDevice, updateOverview, addDevice, remov
           <label>Gerätename<input value={device.name} maxLength="80" onChange={(event) => updateDevice(device.id, 'name', event.target.value)} /></label>
           <label>IP-Adresse oder Hostname<input value={device.host} maxLength="255" placeholder="z. B. 192.168.1.81" onChange={(event) => updateDevice(device.id, 'host', event.target.value)} /></label>
           <label>Steuerport<input type="number" min="1" max="65535" value={device.port} onChange={(event) => updateDevice(device.id, 'port', event.target.value)} /></label>
+          {switcher && <label>Modell / Program-Eingänge<select value={device.inputCount || 4} onChange={(event) => updateDevice(device.id, 'inputCount', Number(event.target.value))}><option value={4}>4 Eingänge</option><option value={8}>8 Eingänge</option></select></label>}
           {camera && <><label>Kamera-Benutzername<input autoComplete="username" value={device.username || ''} onChange={(event) => updateDevice(device.id, 'username', event.target.value)} /></label><label>Kamera-Passwort<input type="password" autoComplete="new-password" value={device.password || ''} onChange={(event) => updateDevice(device.id, 'password', event.target.value)} /></label></>}
-          <p className="field-help">{camera ? 'Der Verbindungstest prüft, ob der TCP-Port der Kamera erreichbar ist.' : switcher ? 'Verbindung zum ATEM über das native UDP-Protokoll. Standardport: 9910.' : 'MXCW nutzt TCP mit ASCII-Steuerstrings. Aktive Sprechstellen und Statusänderungen werden live erfasst.'}</p>
+          <p className="field-help">{camera ? 'Der Verbindungstest prüft, ob der TCP-Port der Kamera erreichbar ist.' : switcher ? 'ATEM-Verbindung über UDP. Die Eingangsanzahl steuert die Buttons auf der Videomischer-Seite.' : 'MXCW nutzt TCP mit ASCII-Steuerstrings. Aktive Sprechstellen und Statusänderungen werden live erfasst.'}</p>
         </section>;
       })}
       <section className="settings-card overview-settings-card"><div className="eyebrow">AUTOMATISIERUNG</div><h2>Overview Kamera</h2><p className="field-help">Wird aktiviert, wenn keine Sprechstelle mehr aktiv ist. Die globale Entprellzeit gilt auch für die Rückkehr zur Übersicht.</p>

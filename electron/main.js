@@ -33,6 +33,7 @@ ipcMain.handle('devices:save-settings', (_event, config) => deviceService.saveSe
 ipcMain.handle('devices:connect', (_event, config) => deviceService.connect(config));
 ipcMain.handle('microphones:set-status', (_event, systemId, seatNumber, active) => deviceService.setMicrophoneStatus(systemId, seatNumber, active));
 ipcMain.handle('cameras:control', (_event, cameraId, action, value) => deviceService.controlCamera(cameraId, action, value));
+ipcMain.handle('atem:set-program-input', (_event, switcherId, inputNumber) => deviceService.setAtemProgramInput(switcherId, inputNumber));
 
 app.whenReady().then(() => {
   createWindow();

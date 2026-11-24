@@ -9,12 +9,12 @@ const { UniverseTcpServer } = require('../adapters/universe-tcp-server');
 
 const DEVICE_TYPES = new Set(['panasonic-aw-ue80', 'shure-mxcw', 'blackmagic-atem']);
 const DEFAULT_SETTINGS = {
-  schemaVersion: 6,
+  schemaVersion: 7,
   devices: [
     { id: 'camera-1', type: 'panasonic-aw-ue80', name: 'Kamera 1', host: '192.168.1.81', port: 80 },
     { id: 'camera-2', type: 'panasonic-aw-ue80', name: 'Kamera 2', host: '192.168.1.82', port: 80 },
     { id: 'mxcw-1', type: 'shure-mxcw', name: 'Shure MXCW', host: '', port: 2202 },
-    { id: 'atem-1', type: 'blackmagic-atem', name: 'Blackmagic ATEM', host: '', port: 9910 }
+    { id: 'atem-1', type: 'blackmagic-atem', name: 'Blackmagic ATEM', host: '', port: 9910, inputCount: 4 }
   ],
   rules: [],
   debounceMs: 1500,
@@ -46,10 +46,10 @@ function createDeviceService() {
         ...(input.microphoneSystem ? [{
           ...input.microphoneSystem, id: 'mxcw-1', type: 'shure-mxcw', name: 'Shure MXCW'
         }] : []),
-        { id: 'atem-1', type: 'blackmagic-atem', name: 'Blackmagic ATEM', host: '', port: 9910 }
+        { id: 'atem-1', type: 'blackmagic-atem', name: 'Blackmagic ATEM', host: '', port: 9910, inputCount: 4 }
       ];
     } else if (Number(input.schemaVersion) < 2 && !devices.some((device) => device?.type === 'blackmagic-atem')) {
-      devices = [...devices, { id: 'atem-1', type: 'blackmagic-atem', name: 'Blackmagic ATEM', host: '', port: 9910 }];
+      devices = [...devices, { id: 'atem-1', type: 'blackmagic-atem', name: 'Blackmagic ATEM', host: '', port: 9910, inputCount: 4 }];
     }
 
     const seenIds = new Set();
@@ -72,7 +72,8 @@ function createDeviceService() {
         ...(device.type === 'panasonic-aw-ue80' ? {
           username: String(device.username || '').slice(0, 128),
           password: String(device.password || '').slice(0, 256)
-        } : {})
+        } : {}),
+        ...(device.type === 'blackmagic-atem' ? { inputCount: Number(device.inputCount) === 8 ? 8 : 4 } : {})
       }];
     });
 
@@ -107,7 +108,7 @@ function createDeviceService() {
         switcherId: overviewSwitcher && Number.isSafeInteger(overviewInputNumber) && overviewInputNumber > 0 ? overviewSwitcher.id : '',
         inputNumber: overviewSwitcher && Number.isSafeInteger(overviewInputNumber) && overviewInputNumber > 0 ? overviewInputNumber : null }
       : null;
-    return { schemaVersion: 6, devices: normalizedDevices, rules, debounceMs, atemDelayMs, overview };
+    return { schemaVersion: 7, devices: normalizedDevices, rules, debounceMs, atemDelayMs, overview };
   }
 
   function loadSettingsOnce() {
@@ -153,6 +154,7 @@ function createDeviceService() {
         adapter.username = device.username;
         adapter.password = device.password;
       }
+      if (device.type === 'blackmagic-atem') adapter.inputCount = device.inputCount;
       if (adapter.deviceType === 'shure-mxcw' && !adapter.ruleListenerAttached) {
         adapter.on('speaker-change', (event) => handleSpeakerChange(device.id, event));
         adapter.ruleListenerAttached = true;
@@ -320,11 +322,19 @@ function createDeviceService() {
     return adapter.control(action);
   }
 
+  function setAtemProgramInput(switcherId, inputNumber) {
+    loadSettingsOnce();
+    const switcher = settings.devices.find((device) => device.id === switcherId && device.type === 'blackmagic-atem');
+    if (!switcher) throw new Error('Der ausgewählte ATEM-Mischer wurde nicht gefunden.');
+    return adapters.get(switcher.id).changeProgramInput(inputNumber);
+  }
+
   return {
     getSettings,
     saveSettings,
     setMicrophoneStatus,
     controlCamera,
+    setAtemProgramInput,
     getStatus() {
       loadSettingsOnce();
       const now = Date.now();

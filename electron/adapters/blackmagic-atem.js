@@ -5,6 +5,7 @@ class BlackmagicAtemAdapter {
     this.name = name;
     this.host = '';
     this.port = 9910;
+    this.inputCount = 4;
     this.state = 'disconnected';
     this.error = '';
     this.client = null;
@@ -12,7 +13,11 @@ class BlackmagicAtemAdapter {
   }
 
   getStatus() {
-    return { name: this.name, host: this.host, port: this.port, state: this.state, error: this.error };
+    const mixEffect = this.client?.state?.video?.mixEffects?.[0];
+    const deviceInfo = this.client?.state?.info;
+    return { name: this.name, host: this.host, port: this.port, state: this.state, error: this.error,
+      inputCount: this.inputCount, programInput: mixEffect?.programInput ?? null, previewInput: mixEffect?.previewInput ?? null,
+      productIdentifier: deviceInfo?.productIdentifier || '' };
   }
 
   async connect({ host, port = 9910 } = {}) {
@@ -84,7 +89,7 @@ class BlackmagicAtemAdapter {
   async changeProgramInput(inputNumber) {
     if (!this.client || this.state !== 'connected') throw new Error(`${this.name} ist nicht verbunden.`);
     const input = Number(inputNumber);
-    if (!Number.isSafeInteger(input) || input < 1) throw new Error('ATEM-Eingang muss eine positive Nummer sein.');
+    if (!Number.isSafeInteger(input) || input < 1 || input > this.inputCount) throw new Error(`ATEM-Eingang muss zwischen 1 und ${this.inputCount} liegen.`);
     await this.client.changeProgramInput(input);
   }
 }

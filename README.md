@@ -18,6 +18,7 @@ In development, Electron restarts automatically when a file under `electron/` ch
 - Persist the network settings as versioned JSON in Electron's per-user application data directory.
 - Add and remove Panasonic AW-UE80 and Shure MXCW device entries; each device has a stable ID and its own address and port.
 - Add Blackmagic ATEM switchers and establish a native ATEM UDP connection (port 9910 by default).
+- Configure each ATEM for 4 or 8 physical inputs and switch its Program input from the **Videomischer** page, with live Program/Preview indication.
 - Run a TCP reachability check for camera control ports and connect to the MXCW control port.
 - Show success/failure state and connection errors in the overview.
 
