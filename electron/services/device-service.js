@@ -9,7 +9,7 @@ const { UniverseTcpServer } = require('../adapters/universe-tcp-server');
 
 const DEVICE_TYPES = new Set(['panasonic-aw-ue80', 'shure-mxcw', 'blackmagic-atem']);
 const DEFAULT_SETTINGS = {
-  schemaVersion: 5,
+  schemaVersion: 6,
   devices: [
     { id: 'camera-1', type: 'panasonic-aw-ue80', name: 'Kamera 1', host: '192.168.1.81', port: 80 },
     { id: 'camera-2', type: 'panasonic-aw-ue80', name: 'Kamera 2', host: '192.168.1.82', port: 80 },
@@ -18,6 +18,7 @@ const DEFAULT_SETTINGS = {
   ],
   rules: [],
   debounceMs: 1500,
+  atemDelayMs: 2000,
   overview: null
 };
 
@@ -94,6 +95,8 @@ function createDeviceService() {
     });
     const debounceValue = Number(input.debounceMs ?? DEFAULT_SETTINGS.debounceMs);
     const debounceMs = Number.isSafeInteger(debounceValue) ? Math.min(10000, Math.max(0, debounceValue)) : DEFAULT_SETTINGS.debounceMs;
+    const atemDelayValue = Number(input.atemDelayMs ?? DEFAULT_SETTINGS.atemDelayMs);
+    const atemDelayMs = Number.isSafeInteger(atemDelayValue) ? Math.min(10000, Math.max(0, atemDelayValue)) : DEFAULT_SETTINGS.atemDelayMs;
     const overviewInput = input.overview;
     const overviewCamera = normalizedDevices.find((device) => device.id === String(overviewInput?.cameraId || '') && device.type === 'panasonic-aw-ue80');
     const overviewPreset = Number(overviewInput?.preset);
@@ -104,7 +107,7 @@ function createDeviceService() {
         switcherId: overviewSwitcher && Number.isSafeInteger(overviewInputNumber) && overviewInputNumber > 0 ? overviewSwitcher.id : '',
         inputNumber: overviewSwitcher && Number.isSafeInteger(overviewInputNumber) && overviewInputNumber > 0 ? overviewInputNumber : null }
       : null;
-    return { schemaVersion: 5, devices: normalizedDevices, rules, debounceMs, overview };
+    return { schemaVersion: 6, devices: normalizedDevices, rules, debounceMs, atemDelayMs, overview };
   }
 
   function loadSettingsOnce() {
@@ -177,20 +180,21 @@ function createDeviceService() {
   }
 
   async function runRulesForSpeaker(rules) {
-    const tasks = [];
-    for (const rule of rules) {
+    const outcomes = await Promise.all(rules.map(async (rule) => {
       const camera = adapters.get(rule.cameraId);
       const switcher = rule.switcherId ? adapters.get(rule.switcherId) : null;
-      tasks.push(Promise.allSettled([
-        camera?.recallPreset(rule.preset),
-        switcher?.changeProgramInput(rule.inputNumber)
-      ].filter(Boolean)).then((results) => {
-        const failed = results.filter((result) => result.status === 'rejected');
-        if (failed.length) console.error(`Regel „${rule.name}“ konnte nicht vollständig ausgeführt werden:`, failed.map((result) => result.reason?.message || result.reason).join('; '));
-        return failed.length ? failed : null;
-      }));
-    }
-    const outcomes = await Promise.all(tasks);
+      const failures = [];
+      try {
+        if (camera) await camera.recallPreset(rule.preset);
+      } catch (error) { failures.push(error); }
+      if (switcher) {
+        if (settings.atemDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, settings.atemDelayMs));
+        try { await switcher.changeProgramInput(rule.inputNumber); }
+        catch (error) { failures.push(error); }
+      }
+      if (failures.length) console.error(`Regel „${rule.name}“ konnte nicht vollständig ausgeführt werden:`, failures.map((error) => error?.message || error).join('; '));
+      return failures.length ? failures : null;
+    }));
     return outcomes.every((outcome) => !outcome);
   }
 
@@ -306,10 +310,21 @@ function createDeviceService() {
     return adapter.setSpeakerStatus(seatNumber, Boolean(active));
   }
 
+  function controlCamera(cameraId, action, preset) {
+    loadSettingsOnce();
+    const camera = settings.devices.find((device) => device.id === cameraId && device.type === 'panasonic-aw-ue80');
+    if (!camera) throw new Error('Die ausgewählte Kamera wurde nicht gefunden.');
+    const adapter = adapters.get(camera.id);
+    if (action === 'recallPreset') return adapter.recallPreset(preset);
+    if (action === 'savePreset') return adapter.savePreset(preset);
+    return adapter.control(action);
+  }
+
   return {
     getSettings,
     saveSettings,
     setMicrophoneStatus,
+    controlCamera,
     getStatus() {
       loadSettingsOnce();
       const now = Date.now();

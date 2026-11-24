@@ -32,6 +32,7 @@ ipcMain.handle('devices:get-settings', () => deviceService.getSettings());
 ipcMain.handle('devices:save-settings', (_event, config) => deviceService.saveSettings(config));
 ipcMain.handle('devices:connect', (_event, config) => deviceService.connect(config));
 ipcMain.handle('microphones:set-status', (_event, systemId, seatNumber, active) => deviceService.setMicrophoneStatus(systemId, seatNumber, active));
+ipcMain.handle('cameras:control', (_event, cameraId, action, value) => deviceService.controlCamera(cameraId, action, value));
 
 app.whenReady().then(() => {
   createWindow();

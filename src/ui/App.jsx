@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import './settings.css';
 
 const defaultSettings = {
@@ -140,15 +140,15 @@ function App() {
     }
   };
 
-  const saveRules = async (rules, debounceMs = settings.debounceMs) => {
-    const nextSettings = { ...settings, rules, debounceMs: Number(debounceMs) };
+  const saveRules = async (rules, debounceMs = settings.debounceMs, atemDelayMs = settings.atemDelayMs) => {
+    const nextSettings = { ...settings, rules, debounceMs: Number(debounceMs), atemDelayMs: Number(atemDelayMs) };
     setSettings(nextSettings);
     if (!window.ptzControl) return setNotice('Regeln können nur in der Electron-App gespeichert werden.');
     setBusy(true);
     try {
       const saved = await window.ptzControl.saveSettings(nextSettings);
       setSettings(saved);
-      setNotice('Regeln und Entprellzeit gespeichert.');
+      setNotice('Regeln und Verzögerungen gespeichert.');
     } catch (error) {
       setNotice(`Regeln konnten nicht gespeichert werden: ${error.message}`);
     } finally { setBusy(false); }
@@ -187,13 +187,98 @@ function App() {
     </aside>
     <main className="main-content">
       <header className="topbar"><div className="breadcrumb">Steuerzentrale <span>/</span> <b>{activeTab}</b></div><div className="top-actions"><span className="network"><i className={`dot ${onlineCameras || onlineMxcw ? 'green' : 'gray'}`} />{onlineCameras || onlineMxcw ? 'Geräte erreichbar' : 'Keine Verbindung'}</span><button className="avatar">JS</button></div></header>
-      {activeTab === 'Einstellungen' ? <SettingsPage settings={settings} updateDevice={updateDevice} updateOverview={updateOverview} addDevice={addDevice} removeDevice={removeDevice} statusFor={statusFor} onSave={saveSettings} busy={busy} notice={notice} /> : activeTab === 'Szenen' ? <RulesPage settings={settings} status={status} saveRules={saveRules} addRule={addRule} busy={busy} notice={notice} /> : activeTab === 'Mikrofone' ? <MicrophonesPage microphoneSystems={microphoneSystems} statusFor={statusFor} /> : <Dashboard
+      {activeTab === 'Einstellungen' ? <SettingsPage settings={settings} updateDevice={updateDevice} updateOverview={updateOverview} addDevice={addDevice} removeDevice={removeDevice} statusFor={statusFor} onSave={saveSettings} busy={busy} notice={notice} /> : activeTab === 'Szenen' ? <RulesPage settings={settings} status={status} saveRules={saveRules} addRule={addRule} busy={busy} notice={notice} /> : activeTab === 'Mikrofone' ? <MicrophonesPage microphoneSystems={microphoneSystems} statusFor={statusFor} /> : activeTab === 'Kameras' ? <CamerasPage cameras={cameras} statusFor={statusFor} /> : <Dashboard
         activeTab={activeTab} setActiveTab={setActiveTab} automatic={automatic} onToggleAutomation={toggleAutomation} rules={rules}
         cameras={cameras} microphoneSystems={microphoneSystems} switchers={switchers} statusFor={statusFor} onlineCameras={onlineCameras} onlineMxcw={onlineMxcw}
         onConnect={connectDevices} busy={busy} notice={notice}
       />}
     </main>
   </div>;
+}
+
+function CamerasPage({ cameras, statusFor }) {
+  return <div className="page-wrap">
+    <section className="welcome-row"><div><div className="eyebrow">PANASONIC · AW-UE80</div><h1>Kamerasteuerung</h1><p>Kamerabewegung, Fokus und Presets direkt steuern.</p></div></section>
+    {cameras.length ? <section className="camera-control-grid">{cameras.map((camera) => <CameraControlCard key={camera.id} camera={camera} status={statusFor(camera)} />)}</section>
+      : <section className="empty-list"><b>Noch keine Kameras eingerichtet</b></section>}
+  </div>;
+}
+
+function CameraControlCard({ camera, status }) {
+  const [preset, setPreset] = useState('1');
+  const [notice, setNotice] = useState('');
+  const [noticeIsError, setNoticeIsError] = useState(false);
+  const [busyAction, setBusyAction] = useState('');
+  const activeStops = useRef(new Set());
+  const available = ['reachable', 'connected'].includes(status.state);
+
+  const send = async (action, value) => {
+    if (!window.ptzControl) {
+      setNoticeIsError(true);
+      return setNotice('Kamerasteuerung ist nur in der Electron-App verfügbar.');
+    }
+    setBusyAction(action);
+    try {
+      const result = await window.ptzControl.controlCamera(camera.id, action, value);
+      setNoticeIsError(false);
+      setNotice(result.message);
+    } catch (error) { setNoticeIsError(true); setNotice(error.message); }
+    finally { setBusyAction(''); }
+  };
+  const startHold = (event, action, stopAction) => {
+    event.preventDefault();
+    if (!available) return;
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch {}
+    activeStops.current.add(stopAction);
+    send(action);
+  };
+  const stopHold = (stopAction) => {
+    if (!activeStops.current.has(stopAction)) return;
+    activeStops.current.delete(stopAction);
+    send(stopAction);
+  };
+  const stopAll = () => {
+    if (!activeStops.current.size) return;
+    activeStops.current.clear();
+    send('stopAll');
+  };
+  useEffect(() => {
+    window.addEventListener('blur', stopAll);
+    return () => {
+      window.removeEventListener('blur', stopAll);
+      if (activeStops.current.size && window.ptzControl) window.ptzControl.controlCamera(camera.id, 'stopAll').catch(() => {});
+      activeStops.current.clear();
+    };
+  }, [camera.id]);
+
+  const holdButton = (label, action, stopAction, className = '') => <button className={`camera-control-button ${className}`} disabled={!available}
+    onPointerDown={(event) => startHold(event, action, stopAction)} onPointerUp={() => stopHold(stopAction)}
+    onPointerCancel={() => stopHold(stopAction)} onLostPointerCapture={() => stopHold(stopAction)} onContextMenu={(event) => event.preventDefault()}>{label}</button>;
+  const runPresetAction = (action) => {
+    const value = Number(preset);
+    if (!Number.isSafeInteger(value) || value < 1 || value > 100) {
+      setNoticeIsError(true);
+      return setNotice('Presetnummer muss zwischen 1 und 100 liegen.');
+    }
+    send(action, value);
+  };
+
+  return <article className="camera-control-card">
+    <div className="camera-control-head"><div><div className="eyebrow">AW-UE80 · {camera.host || 'IP NICHT KONFIGURIERT'}</div><h2>{camera.name}</h2></div><StatusPill state={status.state} /></div>
+    <div className="camera-manual-controls">
+      <section className="camera-control-group"><h3>Schwenken / Neigen</h3><div className="ptz-pad">
+        <span />{holdButton('▲', 'tiltUp', 'stopTilt')}<span />
+        {holdButton('◀', 'panLeft', 'stopPan')}<span className="ptz-center">PTZ</span>{holdButton('▶', 'panRight', 'stopPan')}
+        <span />{holdButton('▼', 'tiltDown', 'stopTilt')}<span />
+      </div></section>
+      <section className="camera-control-group"><h3>Zoom</h3><div className="camera-control-pair">{holdButton('− Weitwinkel', 'zoomWide', 'stopZoom')}{holdButton('+ Tele', 'zoomTele', 'stopZoom')}</div>
+        <h3 className="focus-heading">Fokus · nur im manuellen Modus</h3><div className="camera-control-pair">{holdButton('− Nah', 'focusNear', 'stopFocus')}{holdButton('+ Fern', 'focusFar', 'stopFocus')}</div>
+      </section>
+    </div>
+    <div className="camera-af-row"><b>Autofokus</b><button disabled={!available || Boolean(busyAction)} onClick={() => send('autofocusOn')}>AF Ein</button><button disabled={!available || Boolean(busyAction)} onClick={() => send('autofocusOff')}>AF Aus</button></div>
+    <div className="camera-preset-row"><label>Presetnummer<input type="number" min="1" max="100" value={preset} disabled={!available || Boolean(busyAction)} onChange={(event) => setPreset(event.target.value)} /></label><button disabled={!available || Boolean(busyAction)} onClick={() => runPresetAction('recallPreset')}>Abrufen</button><button disabled={!available || Boolean(busyAction)} onClick={() => runPresetAction('savePreset')}>Speichern</button></div>
+    <div className={`camera-control-notice ${noticeIsError ? 'error' : ''}`}>{notice || (available ? 'Bereit zur Steuerung.' : 'Kamera ist nicht erreichbar. Bitte Verbindung prüfen.')}</div>
+  </article>;
 }
 
 function MicrophonesPage({ microphoneSystems, statusFor }) {
@@ -235,10 +320,12 @@ function RulesPage({ settings, status, saveRules, addRule, busy, notice }) {
   const rules = settings.rules || [];
   const [draftRules, setDraftRules] = useState(rules);
   const [debounceDraft, setDebounceDraft] = useState(String(settings.debounceMs ?? 1500));
+  const [atemDelayDraft, setAtemDelayDraft] = useState(String(settings.atemDelayMs ?? 2000));
   useEffect(() => {
     setDraftRules(rules);
     setDebounceDraft(String(settings.debounceMs ?? 1500));
-  }, [settings.rules, settings.debounceMs]);
+    setAtemDelayDraft(String(settings.atemDelayMs ?? 2000));
+  }, [settings.rules, settings.debounceMs, settings.atemDelayMs]);
   const devices = settings.devices || [];
   const cameras = devices.filter((device) => device.type === cameraType);
   const microphones = devices.filter((device) => device.type === mxcwType);
@@ -246,16 +333,19 @@ function RulesPage({ settings, status, saveRules, addRule, busy, notice }) {
   const update = (id, field, value) => setDraftRules((current) => current.map((rule) => rule.id === id ? { ...rule, [field]: value } : rule));
   const saveDrafts = () => {
     const delay = Number(debounceDraft);
-    if (!Number.isSafeInteger(delay) || delay < 0 || delay > 10000) return;
+    const atemDelay = Number(atemDelayDraft);
+    if (!Number.isSafeInteger(delay) || delay < 0 || delay > 10000
+      || !Number.isSafeInteger(atemDelay) || atemDelay < 0 || atemDelay > 10000) return;
     const valid = draftRules.every((rule) => Number.isSafeInteger(Number(rule.seatNumber)) && Number(rule.seatNumber) > 0
       && Number.isSafeInteger(Number(rule.preset)) && Number(rule.preset) > 0
       && (!rule.switcherId || (Number.isSafeInteger(Number(rule.inputNumber)) && Number(rule.inputNumber) > 0)));
     if (!valid) return;
-    saveRules(draftRules.map((rule) => ({ ...rule, name: `Sprechstelle ${Number(rule.seatNumber)}`, seatNumber: Number(rule.seatNumber), preset: Number(rule.preset), inputNumber: Number(rule.inputNumber) || 1 })), delay);
+    saveRules(draftRules.map((rule) => ({ ...rule, name: `Sprechstelle ${Number(rule.seatNumber)}`, seatNumber: Number(rule.seatNumber), preset: Number(rule.preset), inputNumber: Number(rule.inputNumber) || 1 })), delay, atemDelay);
   };
   return <div className="page-wrap">
     <section className="welcome-row"><div><div className="eyebrow">AUTOMATISIERUNG · {rules.length} REGELN</div><h1>Szenenregeln</h1><p>Die jüngste aktive Sprechstelle bestimmt das Preset. Beim Ausschalten wird zur vorherigen aktiven Sprechstelle zurückgekehrt.</p></div><button className="button primary" disabled={busy || !microphones.length || !cameras.length} onClick={addRule}>＋ Regel hinzufügen</button></section>
-    <section className="debounce-setting"><div><b>Globale Entprellzeit</b><p>Eine Aktivierung muss so lange bestehen bleiben, bevor Kamera- und ATEM-Befehle gesendet werden. Wird das Mikrofon vorher ausgeschaltet, entfällt der Wechsel.</p></div><label><span>Verzögerung</span><div className="delay-input"><input type="number" min="0" max="10000" step="100" value={debounceDraft} onChange={(event) => setDebounceDraft(event.target.value)} /><small>ms</small></div></label></section>
+    <section className="debounce-setting"><div><b>Globale Entprellzeit</b><p>Eine Aktivierung muss so lange bestehen bleiben, bevor ein Kamerapreset gesendet wird. Wird das Mikrofon vorher ausgeschaltet, entfällt der Wechsel.</p></div><label><span>Verzögerung</span><div className="delay-input"><input type="number" min="0" max="10000" step="100" value={debounceDraft} onChange={(event) => setDebounceDraft(event.target.value)} /><small>ms</small></div></label></section>
+    <section className="debounce-setting"><div><b>ATEM-Wechselverzögerung</b><p>Nach dem Kamerapreset wird vor dem Umschalten des ATEM-Program-Eingangs gewartet, damit der Kamera-Freeze-Frame nicht zusammen mit dem Bildschnitt erscheint.</p></div><label><span>Verzögerung</span><div className="delay-input"><input type="number" min="0" max="10000" step="100" value={atemDelayDraft} onChange={(event) => setAtemDelayDraft(event.target.value)} /><small>ms</small></div></label></section>
     <section className="automation-note"><b>Kamerazugang</b><span>Für Kameras mit aktivierter Anmeldung müssen Benutzername und Passwort in den Geräteeinstellungen hinterlegt sein. AW-UE80 Presets 1 bis 100 werden beim Aktivieren der Regel abgerufen.</span></section>
     {draftRules.length ? <div className="rule-list">{draftRules.map((rule) => {
       const activity = status.ruleActivity?.[rule.id];
@@ -282,7 +372,7 @@ function RulesPage({ settings, status, saveRules, addRule, busy, notice }) {
       </div>
     </section>;
     })}</div> : <section className="empty-list"><b>Noch keine Szenenregeln angelegt</b><button disabled={!microphones.length || !cameras.length} onClick={addRule}>Erste Regel erstellen →</button></section>}
-    <footer className="notice"><span>ⓘ</span>{notice}<button disabled={busy || !Number.isSafeInteger(Number(debounceDraft)) || Number(debounceDraft) < 0 || Number(debounceDraft) > 10000 || !draftRules.every((rule) => Number.isSafeInteger(Number(rule.seatNumber)) && Number(rule.seatNumber) > 0 && Number.isSafeInteger(Number(rule.preset)) && Number(rule.preset) > 0 && (!rule.switcherId || (Number.isSafeInteger(Number(rule.inputNumber)) && Number(rule.inputNumber) > 0)))} onClick={saveDrafts}>Regeln speichern →</button></footer>
+    <footer className="notice"><span>ⓘ</span>{notice}<button disabled={busy || !Number.isSafeInteger(Number(debounceDraft)) || Number(debounceDraft) < 0 || Number(debounceDraft) > 10000 || !Number.isSafeInteger(Number(atemDelayDraft)) || Number(atemDelayDraft) < 0 || Number(atemDelayDraft) > 10000 || !draftRules.every((rule) => Number.isSafeInteger(Number(rule.seatNumber)) && Number(rule.seatNumber) > 0 && Number.isSafeInteger(Number(rule.preset)) && Number(rule.preset) > 0 && (!rule.switcherId || (Number.isSafeInteger(Number(rule.inputNumber)) && Number(rule.inputNumber) > 0)))} onClick={saveDrafts}>Regeln speichern →</button></footer>
   </div>;
 }
 

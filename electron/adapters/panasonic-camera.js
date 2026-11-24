@@ -49,6 +49,7 @@ class PanasonicCameraAdapter {
     this.error = '';
     this.username = '';
     this.password = '';
+    this.commandQueue = Promise.resolve();
   }
 
   getStatus() {
@@ -83,12 +84,10 @@ class PanasonicCameraAdapter {
     });
   }
 
-  async recallPreset(preset) {
-    const value = Number(preset);
-    if (!Number.isSafeInteger(value) || value < 1 || value > 100) throw new Error('Preset muss zwischen 1 und 100 liegen.');
+  sendCgi(endpoint, command, expectedResponse = null) {
+    const execute = async () => {
     if (!this.host) throw new Error(`${this.name}: Kamera-IP-Adresse fehlt.`);
-    const command = `#R${String(value - 1).padStart(2, '0')}`;
-    const requestPath = `/cgi-bin/aw_ptz?cmd=${encodeURIComponent(command)}&res=1`;
+    const requestPath = `/cgi-bin/${endpoint}?cmd=${encodeURIComponent(command)}&res=1`;
     const client = this.protocol === 'https' ? https : http;
     const request = (authorization = '') => new Promise((resolve, reject) => {
       const req = client.request({ hostname: this.host, port: this.port, path: requestPath, method: 'GET',
@@ -98,7 +97,7 @@ class PanasonicCameraAdapter {
         response.on('data', (chunk) => { body += chunk; });
         response.on('end', () => resolve({ statusCode: response.statusCode, headers: response.headers, body: body.trim() }));
       });
-      req.on('timeout', () => req.destroy(new Error('Zeitüberschreitung beim Preset-Abruf.')));
+      req.on('timeout', () => req.destroy(new Error('Zeitüberschreitung beim Kamerabefehl.')));
       req.on('error', reject);
       req.end();
     });
@@ -122,11 +121,63 @@ class PanasonicCameraAdapter {
     }
 
     if (result.statusCode === 401) throw new Error(`${this.name}: Anmeldung fehlgeschlagen (HTTP 401).`);
-    if (result.statusCode < 200 || result.statusCode >= 300) throw new Error(`${this.name}: Preset-Abruf fehlgeschlagen (HTTP ${result.statusCode}).`);
-    if (!new RegExp(`^s${String(value - 1).padStart(2, '0')}$`, 'i').test(result.body)) {
-      throw new Error(`${this.name}: Unerwartete Kameraantwort beim Preset-Abruf: ${result.body.slice(0, 120) || '(leer)'}`);
+    if (result.statusCode < 200 || result.statusCode >= 300) throw new Error(`${this.name}: Kamerabefehl fehlgeschlagen (HTTP ${result.statusCode}).`);
+    if (expectedResponse && !expectedResponse.test(result.body)) {
+      throw new Error(`${this.name}: Unerwartete Kameraantwort: ${result.body.slice(0, 120) || '(leer)'}`);
     }
+    return result.body;
+    };
+
+    const queued = this.commandQueue.then(execute, execute);
+    this.commandQueue = queued.catch(() => {});
+    return queued;
+  }
+
+  validatePreset(preset) {
+    const value = Number(preset);
+    if (!Number.isSafeInteger(value) || value < 1 || value > 100) throw new Error('Preset muss zwischen 1 und 100 liegen.');
+    return value;
+  }
+
+  async recallPreset(preset) {
+    const value = this.validatePreset(preset);
+    const cameraIndex = String(value - 1).padStart(2, '0');
+    await this.sendCgi('aw_ptz', `#R${cameraIndex}`, new RegExp(`^s${cameraIndex}$`, 'i'));
     return { message: `${this.name}: Preset ${value} wird abgerufen.` };
+  }
+
+  async savePreset(preset) {
+    const value = this.validatePreset(preset);
+    const cameraIndex = String(value - 1).padStart(2, '0');
+    await this.sendCgi('aw_ptz', `#M${cameraIndex}`, new RegExp(`^s${cameraIndex}$`, 'i'));
+    return { message: `${this.name}: Preset ${value} gespeichert.` };
+  }
+
+  async control(action) {
+    const ptzCommands = {
+      panLeft: '#P25', panRight: '#P75', stopPan: '#P50',
+      tiltDown: '#T25', tiltUp: '#T75', stopTilt: '#T50',
+      zoomWide: '#Z25', zoomTele: '#Z75', stopZoom: '#Z50',
+      focusNear: '#F25', focusFar: '#F75', stopFocus: '#F50'
+    };
+    if (action === 'autofocusOn') {
+      await this.sendCgi('aw_cam', '0AF:1');
+      return { message: `${this.name}: Autofokus eingeschaltet.` };
+    }
+    if (action === 'autofocusOff') {
+      await this.sendCgi('aw_cam', '0AF:0');
+      return { message: `${this.name}: Autofokus ausgeschaltet.` };
+    }
+    if (action === 'stopAll') {
+      const results = await Promise.allSettled(['#P50', '#T50', '#Z50', '#F50'].map((command) => this.sendCgi('aw_ptz', command)));
+      const failures = results.filter((result) => result.status === 'rejected');
+      if (failures.length) throw failures[0].reason;
+      return { message: `${this.name}: Bewegung gestoppt.` };
+    }
+    const command = ptzCommands[action];
+    if (!command) throw new Error('Unbekannter Kamerabefehl.');
+    await this.sendCgi('aw_ptz', command);
+    return { message: `${this.name}: Steuerbefehl gesendet.` };
   }
 
   disconnect() {
