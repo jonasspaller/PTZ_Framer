@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const electronBinary = require('electron');
-const electronDirectory = __dirname;
+const watchDirectories = [__dirname, path.join(__dirname, '..', 'server'), path.join(__dirname, '..', '..', 'packages')];
 let child = null;
 let restartTimer = null;
 let restarting = false;
@@ -32,14 +32,14 @@ function restartElectron() {
   }, 250);
 }
 
-const watcher = fs.watch(electronDirectory, { recursive: true }, (_event, filename) => {
+const watchers = watchDirectories.map((directory) => fs.watch(directory, { recursive: true }, (_event, filename) => {
   if (!filename || String(filename).endsWith('.js')) restartElectron();
-});
+}));
 
 function shutdown() {
   shuttingDown = true;
   clearTimeout(restartTimer);
-  watcher.close();
+  watchers.forEach((watcher) => watcher.close());
   if (child) child.kill();
 }
 

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { ptzControl } from '../api.js';
 
 function statusLabel(state) {
 	return ({ connected: 'Verbunden', connecting: 'Verbindet …', error: 'Fehler' })[state] || 'Offline';
@@ -14,14 +15,10 @@ export default function VideoMixerPage({ switchers, statusFor }) {
 	const [notices, setNotices] = useState({});
 
 	const changeProgram = async (switcher, inputNumber) => {
-		if (!window.ptzControl) {
-			setNotices((current) => ({ ...current, [switcher.id]: 'ATEM-Steuerung ist nur in der Electron-App verfügbar.' }));
-			return;
-		}
 		setBusySwitcher(switcher.id);
 		setNotices((current) => ({ ...current, [switcher.id]: '' }));
 		try {
-			await window.ptzControl.setAtemProgramInput(switcher.id, inputNumber);
+			await ptzControl.setAtemProgramInput(switcher.id, inputNumber);
 			setNotices((current) => ({ ...current, [switcher.id]: `Eingang ${inputNumber} ist jetzt Program.` }));
 		} catch (error) {
 			setNotices((current) => ({ ...current, [switcher.id]: error.message }));

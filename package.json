@@ -3,13 +3,21 @@
   "version": "0.1.0",
   "private": true,
   "description": "Automatische Panasonic PTZ-Kamerasteuerung anhand von Shure MXCW Mikrofonen",
-  "main": "electron/main.js",
+  "main": "apps/electron/main.js",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
-    "electron": "wait-on tcp:5173 && node electron/dev-runner.js",
+    "dev": "vite apps/web --config apps/web/vite.config.mjs --host 127.0.0.1",
+    "electron": "wait-on tcp:5173 && node apps/electron/dev-runner.js",
     "start": "concurrently -k \"npm:dev\" \"npm:electron\"",
-    "build": "vite build",
-    "package:win": "npm run build && electron-builder --win nsis"
+    "serve": "node apps/server/index.js",
+    "build": "vite build apps/web --config apps/web/vite.config.mjs",
+    "package:win": "npm run build && electron-builder --win nsis",
+    "docker:build": "docker compose build",
+    "docker:up": "docker compose up -d --build",
+    "docker:down": "docker compose down"
   },
   "dependencies": {
     "@vitejs/plugin-react": "6.3.0",
@@ -31,8 +39,10 @@
       "output": "release"
     },
     "files": [
-      "dist/**",
-      "electron/**",
+      "apps/web/dist/**",
+      "apps/electron/**",
+      "apps/server/**",
+      "packages/**",
       "package.json"
     ],
     "win": {

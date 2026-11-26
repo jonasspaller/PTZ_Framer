@@ -1,0 +1,31 @@
+services:
+  ptz-mic-control:
+    env_file:
+      - .env
+    build:
+      context: .
+    image: ptz-mic-control:latest
+    container_name: ptz-mic-control
+    restart: unless-stopped
+    environment:
+      PTZ_HOST: 0.0.0.0
+      PTZ_PORT: 3000
+      PTZ_SETTINGS_FILE: /data/settings.json
+      PTZ_CONTROL_HOST: 0.0.0.0
+      PTZ_CONTROL_PORT: 9999
+      PTZ_CONTROL_TOKEN: ${PTZ_CONTROL_TOKEN:?Set PTZ_CONTROL_TOKEN in .env}
+    ports:
+      - "${PTZ_PUBLISH_ADDRESS:-127.0.0.1}:${PTZ_PUBLISH_PORT:-3000}:3000"
+      - "${PTZ_CONTROL_PUBLISH_ADDRESS:-127.0.0.1}:${PTZ_CONTROL_PUBLISH_PORT:-9999}:9999"
+    volumes:
+      - ptz-data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  ptz-data:

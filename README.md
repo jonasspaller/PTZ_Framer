@@ -10,7 +10,46 @@ Electron + React application for automatically directing two Panasonic AW-UE80 c
 - `npm run build`
 - On macOS, create a Windows installer with `npm run package:win` (cross-platform packaging can require Windows build tooling/Wine).
 
-In development, Electron restarts automatically when a file under `electron/` changes. Vite continues to hot-reload renderer files.
+The repository is organized as npm workspaces: `apps/web` contains the React interface, `apps/server` provides HTTP/SSE, `apps/electron` packages the desktop shell, and `packages/core` plus `packages/adapters` contain shared device logic. Electron restarts automatically when files in its app, the server, or shared packages change. Vite continues to hot-reload the web interface.
+
+## HTTP API server
+
+The same device service can run without Electron and exposes the React interface, JSON API, and live status stream:
+
+```sh
+npm run build
+npm run serve
+```
+
+By default the server listens on `127.0.0.1:3000` and stores settings in `data/settings.json`. Set `PTZ_SETTINGS_FILE` to choose another settings file, `PTZ_HOST` to change the bind address, and `PTZ_PORT` to change the port. The Vite development server proxies `/api` to `127.0.0.1:3100`, which is the API port used by the Electron development app. Vite builds the web application into `apps/web/dist`.
+
+The API provides `GET /api/settings`, `PUT /api/settings`, `GET /api/status`, `PUT /api/automation`, `POST /api/connect`, camera and ATEM control endpoints, microphone status control, and `GET /api/events` as a Server-Sent Events stream of device and rule status. Electron keeps its narrow preload bridge, which now forwards its calls to the same local HTTP API.
+
+The standalone server binds to loopback by default. The Docker Compose deployment requires HTTP Basic Auth credentials from `.env`; by default its published port is limited to the Docker host. To access it from the LAN, set `PTZ_PUBLISH_ADDRESS=0.0.0.0` in `.env`. Basic Auth does not encrypt traffic, so use this only on a trusted LAN or put the service behind a TLS reverse proxy.
+
+## Docker
+
+The Docker image contains both the built web interface and API server. The settings file lives in the persistent `ptz-data` volume.
+
+```sh
+cp .env.example .env
+# Set unique PTZ_AUTH_PASSWORD and PTZ_CONTROL_TOKEN values in .env.
+npm run docker:up
+```
+
+Open `http://127.0.0.1:3000`. To stop the container, run `npm run docker:down`. The image is built locally from the repository; no separate GUI or API image is needed.
+
+## TCP automation control
+
+The control endpoint listens on TCP port `9999` by default. It controls the global scene automation state while leaving manual camera and mixer controls available. For network binding, use a token with at least 16 characters and no spaces:
+
+| Command | Response | Effect |
+| --- | --- | --- |
+| `STATUS` | `STATUS ON` or `STATUS OFF` | Read global automation state |
+| `ON` or `AUTOMATION ON` | `OK ON` | Enable rule execution |
+| `OFF` or `AUTOMATION OFF` | `OK OFF` | Pause rule execution and cancel pending rule changes |
+
+Send one command per line and read one response line. When a token is configured, authenticate each TCP connection first with `AUTH <token>`; the server replies `OK AUTHENTICATED` before accepting commands. Set `PTZ_CONTROL_HOST`, `PTZ_CONTROL_PORT`, and `PTZ_CONTROL_TOKEN` to configure the endpoint. It binds to loopback by default; a non-loopback address requires a token of at least 16 characters. Docker publishes the TCP port on loopback by default; set `PTZ_CONTROL_PUBLISH_ADDRESS=0.0.0.0` to allow other LAN devices to reach it. Use this plaintext protocol only on a trusted network.
 
 ## Implemented first step
 
@@ -26,10 +65,12 @@ The camera connection check confirms only that the configured TCP port accepts a
 
 ## Integration points
 
-- `electron/adapters/panasonic-camera.js`: camera port reachability check, authenticated AW-UE80 PTZ/zoom/focus control, autofocus mode, and preset recall/save.
-- `electron/adapters/shure-mxcw.js`: TCP connection to the MXCW third-party control endpoint (default port 2202), including active microphone state parsing and activation-order tracking.
-- `electron/adapters/blackmagic-atem.js`: ATEM UDP session using `atem-connection`. Add program/preview input switching here for the later scene rules.
-- `electron/adapters/universe-tcp-server.js`: line-delimited TCP server scaffold for future Universe Control commands. Define the command format before enabling it on a network interface.
-- `electron/services/device-service.js`: central device orchestration, persisted rule normalization, and speaker activation dispatch.
+- `packages/adapters/panasonic-camera.js`: camera port reachability check, authenticated AW-UE80 PTZ/zoom/focus control, autofocus mode, and preset recall/save.
+- `packages/adapters/shure-mxcw.js`: TCP connection to the MXCW third-party control endpoint (default port 2202), including active microphone state parsing and activation-order tracking.
+- `packages/adapters/blackmagic-atem.js`: ATEM UDP session using `atem-connection`.
+- `packages/adapters/automation-tcp-server.js`: line-delimited TCP endpoint for global automation commands.
+- `packages/core/device-service.js`: central device orchestration, persisted rule normalization, and speaker activation dispatch.
+- `apps/server/http-server.js`: HTTP routes, static web serving, and live status stream.
+- `apps/electron/main.js`: desktop window lifecycle and bridge to the shared HTTP API.
 
 The renderer has no direct Node access. Network connections belong in the Electron main process and should be exposed to React through a narrow IPC API.

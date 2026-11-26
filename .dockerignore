@@ -1,0 +1,12 @@
+.git
+.gitignore
+.dockerignore
+.env
+.env.*
+node_modules
+**/node_modules
+release
+dist
+apps/web/dist
+data
+npm-debug.log

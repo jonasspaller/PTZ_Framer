@@ -1,0 +1,6 @@
+{
+  "name": "@ptz-mic-control/electron",
+  "version": "0.1.0",
+  "private": true,
+  "main": "main.js"
+}

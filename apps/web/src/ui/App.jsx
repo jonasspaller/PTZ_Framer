@@ -7,6 +7,7 @@ import MicrophonesPage from './pages/microphones.jsx';
 import RulesPage from './pages/scenes.jsx';
 import SettingsPage from './pages/settings.jsx';
 import { cameraType, mxcwType, atemType } from './pages/common.jsx';
+import { ptzControl } from './api.js';
 
 const defaultSettings = {
 	schemaVersion: 2,
@@ -29,31 +30,48 @@ function App() {
 	const [status, setStatus] = useState(emptyStatus);
 	const [notice, setNotice] = useState('Noch keine Geräteverbindung geprüft.');
 	const [busy, setBusy] = useState(false);
+	const [apiReady, setApiReady] = useState(false);
+	const [requiresAuthentication, setRequiresAuthentication] = useState(false);
+	const [loginError, setLoginError] = useState('');
+	const [loginBusy, setLoginBusy] = useState(false);
+	const applyStatus = (currentStatus) => {
+		setStatus(currentStatus);
+		if (typeof currentStatus.automationEnabled === 'boolean') {
+			setSettings((current) => current.automationEnabled === currentStatus.automationEnabled
+				? current : { ...current, automationEnabled: currentStatus.automationEnabled });
+		}
+	};
 
 	useEffect(() => {
-		if (!window.ptzControl) return;
-		Promise.all([window.ptzControl.getSettings(), window.ptzControl.getStatus()])
+		Promise.all([ptzControl.getSettings(), ptzControl.getStatus()])
 			.then(([savedSettings, currentStatus]) => {
 				setSettings(savedSettings);
-				setStatus(currentStatus);
+				applyStatus(currentStatus);
+				setApiReady(true);
 			})
-			.catch((error) => setNotice(`Einstellungen konnten nicht geladen werden: ${error.message}`));
-		const refreshTimer = setInterval(() => {
-			window.ptzControl.getStatus().then(setStatus).catch(() => { });
-		}, 2000);
-		return () => clearInterval(refreshTimer);
+			.catch((error) => {
+				if (error.status === 401) setRequiresAuthentication(true);
+				else setNotice(`Einstellungen konnten nicht geladen werden: ${error.message}`);
+			});
 	}, []);
 
-	useEffect(() => {
-		if (!['Szenen', 'Mikrofone', 'Videomischer'].includes(activeTab) || !window.ptzControl) return undefined;
-		let mounted = true;
-		const refreshActivity = () => window.ptzControl.getStatus().then((currentStatus) => {
-			if (mounted) setStatus(currentStatus);
-		}).catch(() => { });
-		refreshActivity();
-		const activityTimer = setInterval(refreshActivity, activeTab === 'Szenen' ? 100 : 250);
-		return () => { mounted = false; clearInterval(activityTimer); };
-	}, [activeTab]);
+	useEffect(() => apiReady ? ptzControl.subscribeStatus(applyStatus) : undefined, [apiReady]);
+
+	const signIn = async (username, password) => {
+		setLoginBusy(true);
+		setLoginError('');
+		try {
+			if (!ptzControl.authenticate) throw new Error('Anmeldung ist hier nicht verfügbar.');
+			await ptzControl.authenticate(username, password);
+			const [savedSettings, currentStatus] = await Promise.all([ptzControl.getSettings(), ptzControl.getStatus()]);
+			setSettings(savedSettings);
+			applyStatus(currentStatus);
+			setRequiresAuthentication(false);
+			setApiReady(true);
+		} catch (error) {
+			setLoginError(error.status === 401 ? 'Benutzername oder Passwort ist falsch.' : error.message);
+		} finally { setLoginBusy(false); }
+	};
 
 	const updateDevice = (id, field, value) => {
 		setSettings((current) => ({
@@ -94,10 +112,6 @@ function App() {
 	};
 
 	const saveSettings = async () => {
-		if (!window.ptzControl) {
-			setNotice('Speichern ist nur in der Electron-App verfügbar.');
-			return false;
-		}
 		setBusy(true);
 		try {
 			const nextSettings = {
@@ -105,7 +119,7 @@ function App() {
 				debounceMs: Number(settings.debounceMs ?? 1500),
 				atemDelayMs: Number(settings.atemDelayMs ?? 2000)
 			};
-			const saved = await window.ptzControl.saveSettings(nextSettings);
+			const saved = await ptzControl.saveSettings(nextSettings);
 			setSettings(saved);
 			setNotice('Geräteeinstellungen lokal gespeichert.');
 			return true;
@@ -118,11 +132,10 @@ function App() {
 	};
 
 	const connectDevices = async () => {
-		if (!window.ptzControl) return setNotice('Verbindungstest ist nur in der Electron-App verfügbar.');
 		setBusy(true);
 		try {
-			await window.ptzControl.saveSettings(settings);
-			const result = await window.ptzControl.connect();
+			await ptzControl.saveSettings(settings);
+			const result = await ptzControl.connect();
 			setStatus(result.status);
 			setNotice(result.devices.map((device) => `${device.name}: ${device.message}`).join(' · ') || 'Keine Geräte konfiguriert.');
 		} catch (error) {
@@ -132,13 +145,12 @@ function App() {
 		}
 	};
 
-	const saveRules = async (rules, debounceMs = settings.debounceMs, atemDelayMs = settings.atemDelayMs) => {
-		const nextSettings = { ...settings, rules, debounceMs: Number(debounceMs), atemDelayMs: Number(atemDelayMs) };
+	const saveRules = async (rules, debounceMs = settings.debounceMs, atemDelayMs = settings.atemDelayMs, automationEnabled = settings.automationEnabled) => {
+		const nextSettings = { ...settings, rules, automationEnabled, debounceMs: Number(debounceMs), atemDelayMs: Number(atemDelayMs) };
 		setSettings(nextSettings);
-		if (!window.ptzControl) return setNotice('Regeln können nur in der Electron-App gespeichert werden.');
 		setBusy(true);
 		try {
-			const saved = await window.ptzControl.saveSettings(nextSettings);
+			const saved = await ptzControl.saveSettings(nextSettings);
 			setSettings(saved);
 			setNotice('Regeln und Verzögerungen gespeichert.');
 		} catch (error) {
@@ -146,8 +158,17 @@ function App() {
 		} finally { setBusy(false); }
 	};
 	const rules = settings.rules || [];
-	const automatic = rules.some((rule) => rule.enabled);
-	const toggleAutomation = () => saveRules(rules.map((rule) => ({ ...rule, enabled: !automatic })));
+	const automatic = settings.automationEnabled === true;
+	const toggleAutomation = async () => {
+		setBusy(true);
+		try {
+			const result = await ptzControl.setAutomationEnabled(!automatic);
+			setSettings((current) => ({ ...current, automationEnabled: result.automationEnabled }));
+			setNotice(`Automatik ${result.automationEnabled ? 'aktiviert' : 'pausiert'}.`);
+		} catch (error) {
+			setNotice(`Automatik konnte nicht umgeschaltet werden: ${error.message}`);
+		} finally { setBusy(false); }
+	};
 
 	const addRule = () => {
 		const microphoneSystem = settings.devices.find((device) => device.type === mxcwType);
@@ -162,7 +183,8 @@ function App() {
 			microphoneSystemId: microphoneSystem.id, seatNumber: 1, cameraId: camera.id, preset: 1,
 			switcherId: settings.devices.find((device) => device.type === atemType)?.id || '', inputNumber: 1
 		};
-		saveRules([...(settings.rules || []), rule]);
+		saveRules([...(settings.rules || []), rule], settings.debounceMs, settings.atemDelayMs,
+			settings.automationEnabled || !(settings.rules || []).length);
 	};
 
 	const statusFor = (device) => status.devices.find((item) => item.id === device.id) || { ...device, state: 'disconnected' };
@@ -171,6 +193,8 @@ function App() {
 	const switchers = settings.devices.filter((device) => device.type === atemType);
 	const onlineCameras = cameras.filter((device) => ['reachable', 'connected'].includes(statusFor(device).state)).length;
 	const onlineMxcw = microphoneSystems.filter((device) => statusFor(device).state === 'connected').length;
+
+	if (requiresAuthentication) return <AccessGate onSignIn={signIn} busy={loginBusy} error={loginError} />;
 
 	return <div className="app-shell">
 		<aside className="sidebar">
@@ -188,6 +212,22 @@ function App() {
 			/>}
 		</main>
 	</div>;
+}
+
+function AccessGate({ onSignIn, busy, error }) {
+	const [username, setUsername] = useState('');
+	const [password, setPassword] = useState('');
+	const submit = (event) => {
+		event.preventDefault();
+		onSignIn(username, password);
+	};
+	return <main className="access-gate"><form className="access-card" onSubmit={submit}>
+		<div className="brand-mark"><span /></div><div className="eyebrow">PTZ MIC CONTROL</div><h1>Anmelden</h1><p>Gib die Zugangsdaten für diese Steuerzentrale ein.</p>
+		<label>Benutzername<input autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} required /></label>
+		<label>Passwort<input autoComplete="current-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+		{error && <div className="access-error">{error}</div>}
+		<button className="button primary" disabled={busy}>{busy ? 'Prüft …' : 'Anmelden'}</button>
+	</form></main>;
 }
 
 

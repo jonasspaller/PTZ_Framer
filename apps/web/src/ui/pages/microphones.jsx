@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { ptzControl } from '../api.js';
 
 export default function MicrophonesPage({ microphoneSystems, statusFor }) {
   const [pendingSeat, setPendingSeat] = useState('');
@@ -12,8 +13,7 @@ export default function MicrophonesPage({ microphoneSystems, statusFor }) {
     setPendingSeat(key);
     setActionNotice('');
     try {
-      if (!window.ptzControl) throw new Error('Mikrofonsteuerung ist nur in der Electron-App verfügbar.');
-      const result = await window.ptzControl.setMicrophoneStatus(speaker.systemId, speaker.seatNumber, false);
+      const result = await ptzControl.setMicrophoneStatus(speaker.systemId, speaker.seatNumber, false);
       setActionNotice(result.message);
     } catch (error) {
       setActionNotice(`Sprechstelle ${speaker.seatNumber} konnte nicht deaktiviert werden: ${error.message}`);

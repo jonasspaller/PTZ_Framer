@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StatusPill } from './common.jsx';
+import { ptzControl } from '../api.js';
 
 export default function CamerasPage({ cameras, statusFor }) {
   return <div className="page-wrap">
@@ -18,13 +19,9 @@ function CameraControlCard({ camera, status }) {
   const available = ['reachable', 'connected'].includes(status.state);
 
   const send = async (action, value) => {
-    if (!window.ptzControl) {
-      setNoticeIsError(true);
-      return setNotice('Kamerasteuerung ist nur in der Electron-App verfügbar.');
-    }
     setBusyAction(action);
     try {
-      const result = await window.ptzControl.controlCamera(camera.id, action, value);
+      const result = await ptzControl.controlCamera(camera.id, action, value);
       setNoticeIsError(false);
       setNotice(result.message);
     } catch (error) { setNoticeIsError(true); setNotice(error.message); }
@@ -51,7 +48,7 @@ function CameraControlCard({ camera, status }) {
     window.addEventListener('blur', stopAll);
     return () => {
       window.removeEventListener('blur', stopAll);
-      if (activeStops.current.size && window.ptzControl) window.ptzControl.controlCamera(camera.id, 'stopAll').catch(() => {});
+      if (activeStops.current.size) ptzControl.controlCamera(camera.id, 'stopAll').catch(() => {});
       activeStops.current.clear();
     };
   }, [camera.id]);
