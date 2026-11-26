@@ -11,9 +11,10 @@ import { ptzControl } from './api.js';
 
 const defaultSettings = {
 	schemaVersion: 2,
+	tallyEnabled: false,
 	devices: [
-		{ id: 'camera-1', type: 'panasonic-aw-ue80', name: 'Kamera 1', host: '192.168.1.81', port: 80 },
-		{ id: 'camera-2', type: 'panasonic-aw-ue80', name: 'Kamera 2', host: '192.168.1.82', port: 80 },
+		{ id: 'camera-1', type: 'panasonic-ptz', model: 'AW-UE80', name: 'Kamera 1', host: '192.168.1.81', port: 80 },
+		{ id: 'camera-2', type: 'panasonic-ptz', model: 'AW-UE80', name: 'Kamera 2', host: '192.168.1.82', port: 80 },
 		{ id: 'mxcw-1', type: 'shure-mxcw', name: 'Shure MXCW', host: '', port: 2202 },
 		{ id: 'atem-1', type: 'blackmagic-atem', name: 'Blackmagic ATEM', host: '', port: 9910, inputCount: 4 }
 	]
@@ -83,7 +84,7 @@ function App() {
 	const updateOverview = (field, value) => {
 		setSettings((current) => ({
 			...current, overview: {
-				cameraId: '', preset: 1, switcherId: '', inputNumber: 1, ...(current.overview || {}), [field]: value
+				cameraId: '', preset: 1, ...(current.overview || {}), [field]: value
 			}
 		}));
 	};
@@ -102,6 +103,8 @@ function App() {
 			name: camera ? `Kamera ${count}` : switcher ? `Blackmagic ATEM ${count}` : `Shure MXCW ${count}`,
 			host: '',
 			port: camera ? 80 : switcher ? 9910 : 2202,
+			...(camera ? { model: 'AW-UE80' } : {}),
+			...(camera ? { switcherId: '', inputNumber: null } : {}),
 			...(switcher ? { inputCount: 4 } : {})
 		};
 		setSettings((current) => ({ ...current, devices: [...current.devices, device] }));
@@ -136,6 +139,7 @@ function App() {
 		try {
 			await ptzControl.saveSettings(settings);
 			const result = await ptzControl.connect();
+			if (result.settings) setSettings(result.settings);
 			setStatus(result.status);
 			setNotice(result.devices.map((device) => `${device.name}: ${device.message}`).join(' · ') || 'Keine Geräte konfiguriert.');
 		} catch (error) {
@@ -180,8 +184,7 @@ function App() {
 		}
 		const rule = {
 			id: makeId(), name: `Sprechstelle ${(settings.rules || []).length + 1}`, enabled: true,
-			microphoneSystemId: microphoneSystem.id, seatNumber: 1, cameraId: camera.id, preset: 1,
-			switcherId: settings.devices.find((device) => device.type === atemType)?.id || '', inputNumber: 1
+			microphoneSystemId: microphoneSystem.id, seatNumber: 1, cameraId: camera.id, preset: 1
 		};
 		saveRules([...(settings.rules || []), rule], settings.debounceMs, settings.atemDelayMs,
 			settings.automationEnabled || !(settings.rules || []).length);

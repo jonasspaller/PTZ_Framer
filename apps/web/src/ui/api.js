@@ -54,14 +54,16 @@ const browserApi = {
   }
 };
 
-export const ptzControl = typeof window !== 'undefined' && window.ptzControl ? window.ptzControl : browserApi;
-
-if (!ptzControl.subscribeStatus) {
-  ptzControl.subscribeStatus = (onStatus) => {
+const electronBridge = typeof window !== 'undefined' ? window.ptzControl : null;
+const electronApi = electronBridge ? {
+  ...electronBridge,
+  subscribeStatus: (onStatus) => {
     let closed = false;
-    const refresh = () => ptzControl.getStatus().then((status) => { if (!closed) onStatus(status); }).catch(() => {});
+    const refresh = () => electronBridge.getStatus().then((status) => { if (!closed) onStatus(status); }).catch(() => {});
     refresh();
     const timer = setInterval(refresh, 500);
     return () => { closed = true; clearInterval(timer); };
-  };
-}
+  }
+} : null;
+
+export const ptzControl = electronApi || browserApi;

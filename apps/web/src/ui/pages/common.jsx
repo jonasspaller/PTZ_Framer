@@ -1,6 +1,6 @@
 import React from 'react';
 
-export const cameraType = 'panasonic-aw-ue80';
+export const cameraType = 'panasonic-ptz';
 export const mxcwType = 'shure-mxcw';
 export const atemType = 'blackmagic-atem';
 

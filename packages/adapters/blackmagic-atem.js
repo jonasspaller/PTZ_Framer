@@ -1,7 +1,7 @@
 const { Atem } = require('atem-connection');
 
 class BlackmagicAtemAdapter {
-  constructor(name = 'Blackmagic ATEM') {
+  constructor(name = 'Blackmagic ATEM', onProgramInputChange = () => {}) {
     this.name = name;
     this.host = '';
     this.port = 9910;
@@ -10,6 +10,7 @@ class BlackmagicAtemAdapter {
     this.error = '';
     this.client = null;
     this.listeners = null;
+    this.onProgramInputChange = onProgramInputChange;
   }
 
   getStatus() {
@@ -42,10 +43,16 @@ class BlackmagicAtemAdapter {
         settled = true;
         clearTimeout(timeout);
         this.state = 'connected';
+        this.onProgramInputChange(this.getStatus());
         resolve({ message: `ATEM unter ${this.host}:${this.port} verbunden.` });
       };
       const onDisconnected = () => {
         this.state = 'disconnected';
+      };
+      const onStateChanged = (_state, changedPaths = []) => {
+        if (changedPaths.some((changedPath) => String(changedPath).startsWith('video.mixEffects.0.programInput'))) {
+          this.onProgramInputChange(this.getStatus());
+        }
       };
       const onError = (error) => {
         this.error = String(error?.message || error);
@@ -61,10 +68,11 @@ class BlackmagicAtemAdapter {
         reject(error);
       };
 
-      this.listeners = { onConnected, onDisconnected, onError };
+      this.listeners = { onConnected, onDisconnected, onError, onStateChanged };
       client.on('connected', onConnected);
       client.on('disconnected', onDisconnected);
       client.on('error', onError);
+      client.on('stateChanged', onStateChanged);
       client.connect(this.host, this.port).catch(fail);
     });
   }
@@ -79,6 +87,7 @@ class BlackmagicAtemAdapter {
       client.off('connected', this.listeners.onConnected);
       client.off('disconnected', this.listeners.onDisconnected);
       client.off('error', this.listeners.onError);
+      client.off('stateChanged', this.listeners.onStateChanged);
     }
     this.listeners = null;
     this.client = null;

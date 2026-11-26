@@ -41,8 +41,9 @@ function digestAuthorization(challenge, username, password, method, path) {
 }
 
 class PanasonicCameraAdapter {
-  constructor(name) {
+  constructor(name, model = 'AW-UE80') {
     this.name = name;
+    this.model = model || 'Panasonic PTZ';
     this.host = '';
     this.port = 80;
     this.state = 'disconnected';
@@ -50,16 +51,21 @@ class PanasonicCameraAdapter {
     this.username = '';
     this.password = '';
     this.commandQueue = Promise.resolve();
+    this.tallyQueue = Promise.resolve();
+    this.tallyState = null;
+    this.tallyControlEnabled = false;
   }
 
   getStatus() {
-    return { name: this.name, model: 'AW-UE80', host: this.host, port: this.port, state: this.state, error: this.error };
+    return { name: this.name, model: this.model, host: this.host, port: this.port, state: this.state, error: this.error };
   }
 
   connect({ host, port = 80 } = {}) {
     this.host = host || '';
     this.port = Number(port) || 80;
     this.error = '';
+    this.tallyState = null;
+    this.tallyControlEnabled = false;
     if (!this.host) {
       this.state = 'disconnected';
       return Promise.reject(new Error('IP-Adresse fehlt.'));
@@ -69,11 +75,28 @@ class PanasonicCameraAdapter {
     return new Promise((resolve, reject) => {
       const socket = net.createConnection({ host: this.host, port: this.port });
       const timeout = setTimeout(() => socket.destroy(new Error('Zeitüberschreitung beim Verbindungsversuch.')), 3000);
-      socket.once('connect', () => {
+      socket.once('connect', async () => {
         clearTimeout(timeout);
         socket.end();
         this.state = 'reachable';
-        resolve({ message: `Kamera unter ${this.host}:${this.port} erreichbar.` });
+        let detectedModel = '';
+        try {
+          const response = await this.sendCgi('aw_cam', 'QID', /^OID:[A-Z0-9._-]+$/i);
+          const match = /^OID:([A-Z0-9._-]+)$/i.exec(response);
+          if (match) {
+            detectedModel = match[1].toUpperCase();
+            this.model = detectedModel;
+          }
+        } catch {
+          // Model discovery is optional; keep the configured model when this firmware does not support QID.
+        }
+        resolve({
+          model: this.model,
+          detectedModel,
+          message: detectedModel
+            ? `Kamera unter ${this.host}:${this.port} erreichbar. Modell ${detectedModel} erkannt.`
+            : `Kamera unter ${this.host}:${this.port} erreichbar. Modell nicht automatisch erkannt; verwende ${this.model || 'Panasonic PTZ'}.`
+        });
       });
       socket.once('error', (error) => {
         clearTimeout(timeout);
@@ -151,6 +174,22 @@ class PanasonicCameraAdapter {
     const cameraIndex = String(value - 1).padStart(2, '0');
     await this.sendCgi('aw_ptz', `#M${cameraIndex}`, new RegExp(`^s${cameraIndex}$`, 'i'));
     return { message: `${this.name}: Preset ${value} gespeichert.` };
+  }
+
+  setTally(active) {
+    const enabled = Boolean(active);
+    const execute = async () => {
+      if (this.tallyState === enabled) return;
+      if (enabled && !this.tallyControlEnabled) {
+        await this.sendCgi('aw_ptz', '#TAE1', /^tAE1$/i);
+        this.tallyControlEnabled = true;
+      }
+      await this.sendCgi('aw_ptz', `#DA${enabled ? 1 : 0}`, new RegExp(`^dA${enabled ? 1 : 0}$`, 'i'));
+      this.tallyState = enabled;
+    };
+    const queued = this.tallyQueue.then(execute, execute);
+    this.tallyQueue = queued.catch(() => {});
+    return queued;
   }
 
   async control(action) {

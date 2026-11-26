@@ -4,7 +4,7 @@ import { ptzControl } from '../api.js';
 
 export default function CamerasPage({ cameras, statusFor }) {
   return <div className="page-wrap">
-    <section className="welcome-row"><div><div className="eyebrow">PANASONIC · AW-UE80</div><h1>Kamerasteuerung</h1><p>Kamerabewegung, Fokus und Presets direkt steuern.</p></div></section>
+    <section className="welcome-row"><div><div className="eyebrow">PANASONIC · PTZ</div><h1>Kamerasteuerung</h1><p>Kamerabewegung, Fokus und Presets direkt steuern.</p></div></section>
     {cameras.length ? <section className="camera-control-grid">{cameras.map((camera) => <CameraControlCard key={camera.id} camera={camera} status={statusFor(camera)} />)}</section>
       : <section className="empty-list"><b>Noch keine Kameras eingerichtet</b></section>}
   </div>;
@@ -66,7 +66,7 @@ function CameraControlCard({ camera, status }) {
   };
 
   return <article className="camera-control-card">
-    <div className="camera-control-head"><div><div className="eyebrow">AW-UE80 · {camera.host || 'IP NICHT KONFIGURIERT'}</div><h2>{camera.name}</h2></div><StatusPill state={status.state} /></div>
+    <div className="camera-control-head"><div><div className="eyebrow">{camera.model || 'Panasonic PTZ'} · {camera.host || 'IP NICHT KONFIGURIERT'}</div><h2>{camera.name}</h2></div><StatusPill state={status.state} /></div>
     <div className="camera-manual-controls">
       <section className="camera-control-group"><h3>Schwenken / Neigen</h3><div className="ptz-pad">
         <span />{holdButton('▲', 'tiltUp', 'stopTilt')}<span />

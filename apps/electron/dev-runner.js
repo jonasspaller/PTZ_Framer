@@ -11,7 +11,9 @@ let shuttingDown = false;
 
 function startElectron() {
   if (shuttingDown) return;
-  child = spawn(electronBinary, ['.'], { stdio: 'inherit' });
+  const electronEnv = { ...process.env };
+  delete electronEnv.ELECTRON_RUN_AS_NODE;
+  child = spawn(electronBinary, ['.'], { stdio: 'inherit', env: electronEnv });
   const currentChild = child;
   currentChild.on('exit', () => {
     if (child !== currentChild) return;

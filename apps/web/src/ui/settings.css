@@ -372,10 +372,33 @@
 }
 
 .rule-fields {
-	min-width: 900px;
-	grid-template-columns: 125px minmax(118px, 1.15fr) 72px minmax(118px, 1.15fr) 64px minmax(130px, 1.2fr) 72px 80px 70px;
+	min-width: 700px;
+	grid-template-columns: 125px minmax(130px, 1.2fr) 72px minmax(130px, 1.2fr) 64px 80px 70px;
 	align-items: end;
 	gap: 8px
+}
+
+.settings-route-summary {
+	display: grid;
+	align-content: end;
+	gap: 5px;
+	min-width: 0;
+	color: #aab6be;
+	font-size: 9px;
+}
+
+.settings-route-summary small {
+	color: #778894;
+	font: 8px 'DM Mono', monospace;
+	letter-spacing: .5px;
+}
+
+.settings-route-summary b {
+	overflow: hidden;
+	color: #c9d4d8;
+	font: 10px 'DM Sans', sans-serif;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .rule-fields label {
@@ -1100,6 +1123,27 @@
 
 .settings-global-grid .delay-input {
 	margin-top: 4px
+}
+
+.settings-tally-option {
+	align-content: start
+}
+
+.settings-tally-control {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	margin-top: 4px;
+	color: #b9c5ca;
+	font: 10px 'DM Sans', sans-serif
+}
+
+.settings-tally-control input {
+	accent-color: #65c9ad
+}
+
+.settings-tally-control input:disabled {
+	cursor: not-allowed
 }
 
 .settings-device-list {
