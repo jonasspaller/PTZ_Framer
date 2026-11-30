@@ -14,7 +14,7 @@
     "start": "concurrently -k \"npm:dev\" \"npm:electron\"",
     "serve": "node apps/server/index.js",
     "build": "vite build apps/web --config apps/web/vite.config.mjs",
-    "package:win": "npm run build && electron-builder --win nsis",
+    "package:win": "npm run build && electron-builder --win nsis --x64",
     "docker:build": "docker compose build",
     "docker:up": "docker compose up -d --build",
     "docker:down": "docker compose down"
