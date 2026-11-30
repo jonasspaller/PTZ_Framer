@@ -366,11 +366,11 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		const command = String(line).trim().toUpperCase().replace(/\s+/g, ' ');
 		if (command === 'ON' || command === 'ENABLE' || command === 'AUTOMATION ON') {
 			setAutomationEnabled(true);
-			return 'OK ON';
+			return 'Automation turned on';
 		}
 		if (command === 'OFF' || command === 'DISABLE' || command === 'AUTOMATION OFF') {
 			setAutomationEnabled(false);
-			return 'OK OFF';
+			return 'Automation turned off';
 		}
 		if (command === 'STATUS') return `STATUS ${settings.automationEnabled ? 'ON' : 'OFF'}`;
 		return 'ERROR UNKNOWN_COMMAND (ON, OFF, STATUS)';

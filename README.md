@@ -48,10 +48,10 @@ The control endpoint listens on TCP port `9999` by default. It controls the glob
 | Command | Response | Effect |
 | --- | --- | --- |
 | `STATUS` | `STATUS ON` or `STATUS OFF` | Read global automation state |
-| `ON` or `AUTOMATION ON` | `OK ON` | Enable rule execution |
-| `OFF` or `AUTOMATION OFF` | `OK OFF` | Pause rule execution and cancel pending rule changes |
+| `ON` or `AUTOMATION ON` | `Automation turned on` | Enable rule execution |
+| `OFF` or `AUTOMATION OFF` | `Automation turned off` | Pause rule execution and cancel pending rule changes |
 
-Send one command per line and read one response line. When a token is configured, authenticate each TCP connection first with `AUTH <token>`; the server replies `OK AUTHENTICATED` before accepting commands. Set `PTZ_CONTROL_HOST`, `PTZ_CONTROL_PORT`, and `PTZ_CONTROL_TOKEN` to configure the endpoint. It binds to loopback by default; a non-loopback address requires a token of at least 16 characters. Docker publishes the TCP port on loopback by default; set `PTZ_CONTROL_PUBLISH_ADDRESS=0.0.0.0` to allow other LAN devices to reach it. Use this plaintext protocol only on a trusted network.
+The desktop app listens on `127.0.0.1:9999` by default, so another application on the same Windows PC can connect to `127.0.0.1`, TCP port `9999`. In Universe Control, configure its TCP Connector as a client and send `ON` or `OFF` as ASCII. A line ending is optional; LF, CR, and CRLF are accepted. `STATUS` returns `STATUS ON` or `STATUS OFF`. When a token is configured, authenticate each TCP connection first with `AUTH <token>` followed by a line ending; the server replies `OK AUTHENTICATED` before accepting commands. Set `PTZ_CONTROL_HOST`, `PTZ_CONTROL_PORT`, and `PTZ_CONTROL_TOKEN` to configure the endpoint. It binds to loopback by default; a non-loopback address requires a token of at least 16 characters. Docker publishes the TCP port on loopback by default; set `PTZ_CONTROL_PUBLISH_ADDRESS=0.0.0.0` to allow other LAN devices to reach it. Use this plaintext protocol only on a trusted network.
 
 ## Implemented first step
 

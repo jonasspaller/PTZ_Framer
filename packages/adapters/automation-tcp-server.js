@@ -72,6 +72,12 @@ class AutomationTcpServer {
 		let commandQueue = Promise.resolve();
 		let authenticated = !token;
 		socket.write('READY PTZ-CONTROL/1\n');
+		const enqueueLine = (line) => {
+			const normalized = line.trim();
+			if (!normalized) return;
+			commandQueue = commandQueue.then(() => handleLine(normalized)).catch(() => socket.destroy());
+		};
+		const isStandaloneCommand = (line) => /^(?:STATUS|ON|OFF|ENABLE|DISABLE|AUTOMATION ON|AUTOMATION OFF)$/i.test(line.trim());
 
 		const handleLine = async (line) => {
 			if (!socket.writable) return;
@@ -99,13 +105,20 @@ class AutomationTcpServer {
 				socket.end('ERROR command line too long\n');
 				return;
 			}
-			let newline;
-			while ((newline = buffer.indexOf('\n')) !== -1) {
-				const line = buffer.slice(0, newline).trim();
-				buffer = buffer.slice(newline + 1);
-				if (!line) continue;
-				commandQueue = commandQueue.then(() => handleLine(line)).catch(() => socket.destroy());
+			let delimiter;
+			while ((delimiter = buffer.search(/[\r\n]/)) !== -1) {
+				enqueueLine(buffer.slice(0, delimiter));
+				const consumed = buffer[delimiter] === '\r' && buffer[delimiter + 1] === '\n' ? 2 : 1;
+				buffer = buffer.slice(delimiter + consumed);
 			}
+			// Universe Control can send a single raw command without a line ending.
+			if (isStandaloneCommand(buffer)) {
+				enqueueLine(buffer);
+				buffer = '';
+			}
+		});
+		socket.on('end', () => {
+			if (buffer.trim()) enqueueLine(buffer);
 		});
 	}
 
