@@ -6,7 +6,7 @@ const categoryLabels = {
 	'video-mixer': 'VIDEOMISCHER'
 };
 
-export default function PluginsPage({ plugins, settings, onInstall, onUninstall, busy, notice }) {
+export default function PluginsPage({ plugins, settings, onInstall, onUninstall, busy }) {
 	return <div className="page-wrap">
 		<section className="welcome-row"><div><div className="eyebrow">ERWEITERUNGEN · LOKALER KATALOG</div><h1>Plugins</h1><p>Installiere Gerätetreiber, damit ihre Gerätetypen in der Einrichtung verfügbar sind.</p></div></section>
 		<section className="plugin-grid">{plugins.map((plugin) => {
@@ -18,6 +18,5 @@ export default function PluginsPage({ plugins, settings, onInstall, onUninstall,
 			<footer><small>Version {plugin.version}{inUse ? ' · Geräte eingerichtet' : ''}</small><button className={`button ${plugin.installed ? 'secondary' : 'primary'}`} disabled={busy || (plugin.installed && inUse)} onClick={() => plugin.installed ? onUninstall(plugin.id) : onInstall(plugin.id)}>{plugin.installed ? (inUse ? 'Geräte zuerst entfernen' : 'Deinstallieren') : 'Installieren'}</button></footer>
 		</article>;
 		})}</section>
-		{notice && <footer className="notice"><span>ⓘ</span>{notice}</footer>}
 	</div>;
 }

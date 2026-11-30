@@ -1,30 +1,42 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
+import { FloatingSaveButton } from './common.jsx';
 
 function makeId() {
 	return globalThis.crypto?.randomUUID?.() || `rule-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-export default function RulesPage({ settings, plugins, status, saveRules, addRule, busy, notice }) {
+export default function RulesPage({ settings, plugins, status, saveRules, busy, draftRules, setDraftRules }) {
 
 	const rules = settings.rules || [];
-	const [draftRules, setDraftRules] = useState(rules);
 	const [showAutoAssign, setShowAutoAssign] = useState(false);
 	const [autoAssignCount, setAutoAssignCount] = useState('4');
-
-	useEffect(() => {
-		setDraftRules(rules);
-	}, [settings.rules]);
 
 	const devices = settings.devices || [];
 	const cameras = devices.filter((device) => device.category === 'camera' && plugins.some((plugin) => plugin.devices.some((type) => type.type === device.type && type.capabilities.includes('camera.preset.recall'))));
 	const microphones = devices.filter((device) => device.category === 'microphone-system' && plugins.some((plugin) => plugin.devices.some((type) => type.type === device.type && type.capabilities.includes('microphone.active-speakers'))));
 	const update = (id, field, value) => setDraftRules((current) => current.map((rule) => rule.id === id ? { ...rule, [field]: value } : rule));
+	const dirty = JSON.stringify(draftRules) !== JSON.stringify(rules);
+	const addRuleDraft = () => {
+		if (!microphones.length || !cameras.length) return;
+		const microphoneSystem = microphones[0];
+		const camera = cameras[0];
+		setDraftRules((current) => {
+			const usedSeats = new Set(current.filter((rule) => rule.microphoneSystemId === microphoneSystem.id).map((rule) => Number(rule.seatNumber)));
+			let seatNumber = 1;
+			while (usedSeats.has(seatNumber)) seatNumber += 1;
+			return [...current, {
+				id: makeId(), name: `Sprechstelle ${seatNumber}`, enabled: true,
+				microphoneSystemId: microphoneSystem.id, seatNumber, cameraId: camera.id, preset: seatNumber
+			}];
+		});
+	};
+	const validDraft = draftRules.every((rule) => Number.isSafeInteger(Number(rule.seatNumber)) && Number(rule.seatNumber) > 0 && Number.isSafeInteger(Number(rule.preset)) && Number(rule.preset) > 0);
 
 	const saveDrafts = () => {
-		const valid = draftRules.every((rule) => Number.isSafeInteger(Number(rule.seatNumber)) && Number(rule.seatNumber) > 0 && Number.isSafeInteger(Number(rule.preset)) && Number(rule.preset) > 0);
-		if (!valid) return;
+		if (!validDraft) return;
 
-		saveRules(draftRules.map((rule) => ({ ...rule, name: `Sprechstelle ${Number(rule.seatNumber)}`, seatNumber: Number(rule.seatNumber), preset: Number(rule.preset) })));
+		const enableAutomation = settings.automationEnabled || (!rules.length && draftRules.length > 0);
+		saveRules(draftRules.map((rule) => ({ ...rule, name: `Sprechstelle ${Number(rule.seatNumber)}`, seatNumber: Number(rule.seatNumber), preset: Number(rule.preset) })), enableAutomation);
 	};
 
 	const createAutomaticAssignments = () => {
@@ -57,7 +69,6 @@ export default function RulesPage({ settings, plugins, status, saveRules, addRul
 
 		setDraftRules(nextRules);
 		setShowAutoAssign(false);
-		saveRules(nextRules, settings.automationEnabled, `Automatische Zuweisung für ${count} Sprechstellen gespeichert.`);
 	};
 
 	return (
@@ -75,7 +86,7 @@ export default function RulesPage({ settings, plugins, status, saveRules, addRul
 
 				<div className="welcome-actions">
 					<button className="button secondary" disabled={busy || !microphones.length || !cameras.length} onClick={() => setShowAutoAssign(true)}>Automatische Zuweisung</button>
-					<button className="button primary" disabled={busy || !microphones.length || !cameras.length} onClick={addRule}>＋ Regel hinzufügen</button>
+					<button className="button primary" disabled={busy || !microphones.length || !cameras.length} onClick={addRuleDraft}>＋ Regel hinzufügen</button>
 				</div>
 			</section>
 
@@ -124,19 +135,11 @@ export default function RulesPage({ settings, plugins, status, saveRules, addRul
 			) : (
 				<section className="empty-list">
 					<b>Noch keine Szenenregeln angelegt</b>
-					<button disabled={!microphones.length || !cameras.length} onClick={addRule}>Erste Regel erstellen →</button>
+					<button disabled={!microphones.length || !cameras.length} onClick={addRuleDraft}>Erste Regel erstellen →</button>
 				</section>
 			)}
 
-			<footer className="notice">
-				<span>ⓘ</span>
-				{notice}
-				<button
-					disabled={busy || !draftRules.every((rule) => Number.isSafeInteger(Number(rule.seatNumber)) && Number(rule.seatNumber) > 0 && Number.isSafeInteger(Number(rule.preset)) && Number(rule.preset) > 0)}
-					onClick={saveDrafts}>
-					Regeln speichern →
-				</button>
-			</footer>
+			<FloatingSaveButton visible={dirty} busy={busy} disabled={!validDraft} onClick={saveDrafts} />
 		</div>
 	);
 }

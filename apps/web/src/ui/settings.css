@@ -1350,33 +1350,6 @@
 	font-size: 10px
 }
 
-.settings-save-bar {
-	position: fixed;
-	z-index: 5;
-	left: 244px;
-	right: 0;
-	bottom: 0;
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 16px;
-	padding: 13px 38px;
-	background: #151e27ed;
-	border-top: 1px solid #35434a;
-	box-shadow: 0 -8px 24px #080c10aa;
-	backdrop-filter: blur(12px)
-}
-
-.settings-save-bar span {
-	color: #aab7bd;
-	font-size: 10px
-}
-
-.settings-save-bar .button {
-	min-height: 36px;
-	padding: 0 17px
-}
-
 @media(max-width:900px) {
 	.settings-global-grid {
 		grid-template-columns: 1fr
@@ -1387,9 +1360,6 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr))
 	}
 
-	.settings-save-bar {
-		padding: 12px 24px
-	}
 }
 
 .speaker-activity-list {
@@ -1456,6 +1426,98 @@
 	font: 7px 'DM Mono', monospace;
 	font-style: normal;
 	letter-spacing: .4px
+}
+
+.sidebar-notice {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	max-height: 132px;
+	overflow: auto;
+	margin-bottom: 10px;
+	padding: 9px 10px;
+	border: 1px solid #2a3c40;
+	border-radius: 6px;
+	background: #19272b;
+	color: #aab7bd
+}
+
+.sidebar-notice>span {
+	flex: 0 0 auto;
+	color: #6dd4b5;
+	font-size: 12px
+}
+
+.sidebar-notice p {
+	min-width: 0;
+	font-size: 9px;
+	line-height: 1.5;
+	overflow-wrap: anywhere
+}
+
+.floating-save-button {
+	position: fixed;
+	right: 28px;
+	bottom: 26px;
+	z-index: 30;
+	display: grid;
+	place-items: center;
+	width: 58px;
+	height: 58px;
+	padding: 0;
+	border: 1px solid #79e3c6;
+	border-radius: 50%;
+	background: #6ed8bb;
+	color: #10231f;
+	box-shadow: 0 8px 28px #0008;
+	opacity: 0;
+	transform: translateY(calc(100% + 40px));
+	pointer-events: none;
+	transition: transform .28s cubic-bezier(.2,.75,.25,1), opacity .2s ease, background .15s ease;
+	cursor: pointer
+}
+
+.floating-save-button.visible {
+	opacity: 1;
+	transform: translateY(0);
+	pointer-events: auto
+}
+
+.floating-save-button:hover:not(:disabled) {
+	background: #84e6ca
+}
+
+.floating-save-button:focus-visible {
+	outline: 3px solid #e0fff5;
+	outline-offset: 3px
+}
+
+.floating-save-button:disabled {
+	cursor: wait
+}
+
+.floating-save-button svg {
+	width: 23px;
+	height: 23px;
+	fill: currentColor
+}
+
+.floating-save-spinner {
+	width: 21px;
+	height: 21px;
+	border: 2px solid #18352f66;
+	border-top-color: #10231f;
+	border-radius: 50%;
+	animation: floating-save-spin .7s linear infinite
+}
+
+@keyframes floating-save-spin {
+	to { transform: rotate(360deg) }
+}
+
+@media(prefers-reduced-motion:reduce) {
+	.floating-save-button { transition: none }
+	.floating-save-spinner { animation-duration: 1.8s }
 }
 
 .auto-assign-backdrop {

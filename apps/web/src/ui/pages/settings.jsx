@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
-import { StatusPill } from './common.jsx';
+import { FloatingSaveButton, StatusPill } from './common.jsx';
 
 function CategoryHeader({ title, description, typeOptions = [], selectedType, onSelectType, onAdd, addLabel }) {
 	return <div className="settings-category-head"><div><h2>{title}</h2><p>{description}</p></div>{onAdd && <div className="settings-add-device">{typeOptions.length > 0 && <select aria-label={`${title} Gerätetyp`} value={selectedType || typeOptions[0].type} onChange={(event) => onSelectType(event.target.value)}>{typeOptions.map((type) => <option key={type.type} value={type.type}>{type.label}</option>)}</select>}<button className="button secondary" disabled={!typeOptions.length} onClick={onAdd}>＋ {addLabel}</button></div>}</div>;
 }
 
-export default function SettingsPage({ settings, plugins, updateDevice, updateOverview, updateGlobal, addDevice, removeDevice, statusFor, onSave, busy }) {
-	const [dirty, setDirty] = useState(false);
+export default function SettingsPage({ settings, plugins, updateDevice, updateOverview, updateGlobal, addDevice, removeDevice, statusFor, onSave, busy, dirty }) {
 	const [selectedTypes, setSelectedTypes] = useState({});
 	const typeOptions = (category) => plugins.filter((plugin) => plugin.installed).flatMap((plugin) => plugin.devices).filter((device) => device.category === category);
 	const cameras = settings.devices.filter((device) => device.category === 'camera');
@@ -16,11 +15,11 @@ export default function SettingsPage({ settings, plugins, updateDevice, updateOv
 	const overviewCamera = cameras.find((device) => device.id === overview.cameraId);
 	const overviewSwitcher = switchers.find((device) => device.id === overviewCamera?.switcherId);
 	const tallyAvailable = cameras.some((camera) => camera.inputNumber && switchers.some((switcher) => switcher.id === camera.switcherId));
-	const changeDevice = (...args) => { setDirty(true); updateDevice(...args); };
-	const changeOverview = (...args) => { setDirty(true); updateOverview(...args); };
-	const changeGlobal = (...args) => { setDirty(true); updateGlobal(...args); };
-	const add = (type) => { setDirty(true); addDevice(type); };
-	const remove = (id) => { setDirty(true); removeDevice(id); };
+	const changeDevice = (...args) => updateDevice(...args);
+	const changeOverview = (...args) => updateOverview(...args);
+	const changeGlobal = (...args) => updateGlobal(...args);
+	const add = (type) => addDevice(type);
+	const remove = (id) => removeDevice(id);
 	const addCategoryDevice = (category) => {
 		const options = typeOptions(category);
 		const type = selectedTypes[category] || options[0]?.type;
@@ -30,7 +29,7 @@ export default function SettingsPage({ settings, plugins, updateDevice, updateOv
 		changeDevice(camera.id, 'switcherId', switcherId);
 		changeDevice(camera.id, 'inputNumber', switcherId ? 1 : null);
 	};
-	const save = async () => { if (await onSave()) setDirty(false); };
+	const save = () => onSave();
 
 	const deviceRow = (device) => {
 		const camera = device.category === 'camera';
@@ -80,6 +79,6 @@ export default function SettingsPage({ settings, plugins, updateDevice, updateOv
 		<section className="settings-category"><CategoryHeader title="Mikrofone" description="Mikrofon-Systeme für aktive Sprechstellen." typeOptions={typeOptions('microphone-system')} selectedType={selectedTypes['microphone-system']} onSelectType={(type) => setSelectedTypes((current) => ({ ...current, 'microphone-system': type }))} onAdd={() => addCategoryDevice('microphone-system')} addLabel="Mikrofon anlegen" />{microphones.length ? <div className="settings-device-list">{microphones.map(deviceRow)}</div> : <div className="settings-empty">Noch keine Mikrofon-Systeme eingerichtet.</div>}</section>
 		<section className="settings-category"><CategoryHeader title="Videomischer" description="Videomischer und verfügbare Program-Eingänge." typeOptions={typeOptions('video-mixer')} selectedType={selectedTypes['video-mixer']} onSelectType={(type) => setSelectedTypes((current) => ({ ...current, 'video-mixer': type }))} onAdd={() => addCategoryDevice('video-mixer')} addLabel="Mischer anlegen" />{switchers.length ? <div className="settings-device-list">{switchers.map(deviceRow)}</div> : <div className="settings-empty">Noch keine Videomischer eingerichtet.</div>}</section>
 
-		{dirty && <div className="settings-save-bar"><span>{busy ? 'Änderungen werden gespeichert …' : 'Ungespeicherte Änderungen'}</span><button className="button primary" disabled={busy} onClick={save}>{busy ? 'Speichert …' : 'Einstellungen speichern'}</button></div>}
+		<FloatingSaveButton visible={dirty} busy={busy} onClick={save} />
 	</div>;
 }

@@ -28,6 +28,8 @@ function App() {
 	const [status, setStatus] = useState(emptyStatus);
 	const [notice, setNotice] = useState('Noch keine Geräteverbindung geprüft.');
 	const [busy, setBusy] = useState(false);
+	const [settingsDirty, setSettingsDirty] = useState(false);
+	const [sceneDraftRules, setSceneDraftRules] = useState([]);
 	const [apiReady, setApiReady] = useState(false);
 	const [requiresAuthentication, setRequiresAuthentication] = useState(false);
 	const [loginError, setLoginError] = useState('');
@@ -44,6 +46,7 @@ function App() {
 		Promise.all([ptzControl.getSettings(), ptzControl.getStatus(), ptzControl.getPlugins()])
 			.then(([savedSettings, currentStatus, pluginCatalog]) => {
 				setSettings(savedSettings);
+				setSceneDraftRules(savedSettings.rules || []);
 				setPlugins(pluginCatalog);
 				applyStatus(currentStatus);
 				setApiReady(true);
@@ -64,6 +67,7 @@ function App() {
 			await ptzControl.authenticate(username, password);
 			const [savedSettings, currentStatus, pluginCatalog] = await Promise.all([ptzControl.getSettings(), ptzControl.getStatus(), ptzControl.getPlugins()]);
 			setSettings(savedSettings);
+			setSceneDraftRules(savedSettings.rules || []);
 			setPlugins(pluginCatalog);
 			applyStatus(currentStatus);
 			setRequiresAuthentication(false);
@@ -74,6 +78,7 @@ function App() {
 	};
 
 	const updateDevice = (id, field, value) => {
+		setSettingsDirty(true);
 		setSettings((current) => ({
 			...current,
 			devices: current.devices.map((device) => device.id === id ? { ...device, [field]: value } : device)
@@ -81,6 +86,7 @@ function App() {
 	};
 
 	const updateOverview = (field, value) => {
+		setSettingsDirty(true);
 		setSettings((current) => ({
 			...current, overview: {
 				cameraId: '', preset: 1, ...(current.overview || {}), [field]: value
@@ -89,6 +95,7 @@ function App() {
 	};
 
 	const updateGlobal = (field, value) => {
+		setSettingsDirty(true);
 		setSettings((current) => ({ ...current, [field]: value }));
 	};
 
@@ -114,10 +121,12 @@ function App() {
 			...(camera ? { switcherId: '', inputNumber: null } : {}),
 			...(switcher ? { inputCount: 4 } : {})
 		};
+		setSettingsDirty(true);
 		setSettings((current) => ({ ...current, devices: [...current.devices, device] }));
 	};
 
 	const removeDevice = (id) => {
+		setSettingsDirty(true);
 		setSettings((current) => ({ ...current, devices: current.devices.filter((item) => item.id !== id) }));
 	};
 
@@ -131,6 +140,7 @@ function App() {
 			};
 			const saved = await ptzControl.saveSettings(nextSettings);
 			setSettings(saved);
+			setSettingsDirty(false);
 			setNotice('Geräteeinstellungen lokal gespeichert.');
 			return true;
 		} catch (error) {
@@ -145,6 +155,7 @@ function App() {
 		setBusy(true);
 		try {
 			await ptzControl.saveSettings(settings);
+			setSettingsDirty(false);
 			const result = await ptzControl.connect();
 			if (result.settings) setSettings(result.settings);
 			setStatus(result.status);
@@ -158,11 +169,12 @@ function App() {
 
 	const saveRules = async (rules, automationEnabled = settings.automationEnabled, successNotice = 'Szenenregeln gespeichert.') => {
 		const nextSettings = { ...settings, rules, automationEnabled };
-		setSettings(nextSettings);
 		setBusy(true);
 		try {
 			const saved = await ptzControl.saveSettings(nextSettings);
 			setSettings(saved);
+			setSceneDraftRules(saved.rules || []);
+			setSettingsDirty(false);
 			setNotice(successNotice);
 		} catch (error) {
 			setNotice(`Regeln konnten nicht gespeichert werden: ${error.message}`);
@@ -179,24 +191,6 @@ function App() {
 		} catch (error) {
 			setNotice(`Automatik konnte nicht umgeschaltet werden: ${error.message}`);
 		} finally { setBusy(false); }
-	};
-
-	const addRule = () => {
-		const microphoneSystem = settings.devices.find((device) => device.category === 'microphone-system'
-			&& plugins.some((plugin) => plugin.devices.some((type) => type.type === device.type && type.capabilities.includes('microphone.active-speakers'))));
-		const camera = settings.devices.find((device) => device.category === 'camera'
-			&& plugins.some((plugin) => plugin.devices.some((type) => type.type === device.type && type.capabilities.includes('camera.preset.recall'))));
-		if (!microphoneSystem || !camera) {
-			setNotice('Für eine Regel werden mindestens ein MXCW-System und eine Kamera benötigt.');
-			setActiveTab('Einstellungen');
-			return;
-		}
-		const rule = {
-			id: makeId(), name: `Sprechstelle ${(settings.rules || []).length + 1}`, enabled: true,
-			microphoneSystemId: microphoneSystem.id, seatNumber: 1, cameraId: camera.id, preset: 1
-		};
-		saveRules([...(settings.rules || []), rule],
-			settings.automationEnabled || !(settings.rules || []).length);
 	};
 
 	const statusFor = (device) => status.devices.find((item) => item.id === device.id) || { ...device, state: 'disconnected' };
@@ -233,14 +227,18 @@ function App() {
 			<div className="brand"><div className="brand-mark"><span /></div><div><strong>FRAME</strong><small>CAMERA CONTROL</small></div></div>
 			<div className="workspace-label">STEUERZENTRALE</div>
 			<nav>{['Übersicht', 'Kameras', 'Videomischer', 'Mikrofone', 'Szenen', 'Plugins', 'Einstellungen'].map((item, index) => <button key={item} className={`nav-item ${activeTab === item ? 'selected' : ''}`} onClick={() => setActiveTab(item)}><span className="nav-icon">{['◫', '◎', '▣', '⌁', '▦', '◈', '⚙'][index]}</span>{item}{item === 'Kameras' && <em>{cameras.length}</em>}</button>)}</nav>
-			<div className="sidebar-bottom"><div className="connection-label"><i className={`dot ${onlineCameras || onlineMxcw ? 'green' : 'gray'}`} />{onlineCameras || onlineMxcw ? 'Geräte erreichbar' : 'System offline'}</div><div className="version">PTZ MIC CONTROL <span>v0.1.0</span></div></div>
+			<div className="sidebar-bottom">
+				<div className="sidebar-notice" role="status" aria-live="polite"><span aria-hidden="true">ⓘ</span><p>{notice}</p></div>
+				<div className="connection-label"><i className={`dot ${onlineCameras || onlineMxcw ? 'green' : 'gray'}`} />{onlineCameras || onlineMxcw ? 'Geräte erreichbar' : 'System offline'}</div>
+				<div className="version">PTZ MIC CONTROL <span>v0.1.0</span></div>
+			</div>
 		</aside>
 		<main className="main-content">
 
-			{activeTab === 'Plugins' ? <PluginsPage plugins={plugins} settings={settings} onInstall={installPlugin} onUninstall={uninstallPlugin} busy={busy} notice={notice} /> : activeTab === 'Einstellungen' ? <SettingsPage settings={settings} plugins={plugins} updateDevice={updateDevice} updateOverview={updateOverview} updateGlobal={updateGlobal} addDevice={addDevice} removeDevice={removeDevice} statusFor={statusFor} onSave={saveSettings} busy={busy} /> : activeTab === 'Szenen' ? <RulesPage settings={settings} plugins={plugins} status={status} saveRules={saveRules} addRule={addRule} busy={busy} notice={notice} /> : activeTab === 'Mikrofone' ? <MicrophonesPage microphoneSystems={microphoneSystems} statusFor={statusFor} /> : activeTab === 'Kameras' ? <CamerasPage cameras={cameras} statusFor={statusFor} /> : activeTab === 'Videomischer' ? <VideoMixerPage switchers={switchers} statusFor={statusFor} /> : <Dashboard
+			{activeTab === 'Plugins' ? <PluginsPage plugins={plugins} settings={settings} onInstall={installPlugin} onUninstall={uninstallPlugin} busy={busy} /> : activeTab === 'Einstellungen' ? <SettingsPage settings={settings} plugins={plugins} updateDevice={updateDevice} updateOverview={updateOverview} updateGlobal={updateGlobal} addDevice={addDevice} removeDevice={removeDevice} statusFor={statusFor} onSave={saveSettings} busy={busy} dirty={settingsDirty} /> : activeTab === 'Szenen' ? <RulesPage settings={settings} plugins={plugins} status={status} saveRules={saveRules} busy={busy} draftRules={sceneDraftRules} setDraftRules={setSceneDraftRules} /> : activeTab === 'Mikrofone' ? <MicrophonesPage microphoneSystems={microphoneSystems} statusFor={statusFor} /> : activeTab === 'Kameras' ? <CamerasPage cameras={cameras} statusFor={statusFor} /> : activeTab === 'Videomischer' ? <VideoMixerPage switchers={switchers} statusFor={statusFor} /> : <Dashboard
 				activeTab={activeTab} setActiveTab={setActiveTab} automatic={automatic} onToggleAutomation={toggleAutomation} rules={rules}
 				cameras={cameras} microphoneSystems={microphoneSystems} switchers={switchers} statusFor={statusFor} onlineCameras={onlineCameras} onlineMxcw={onlineMxcw}
-				onConnect={connectDevices} busy={busy} notice={notice}
+				onConnect={connectDevices} busy={busy}
 			/>}
 		</main>
 	</div>;
