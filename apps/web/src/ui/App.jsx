@@ -156,14 +156,14 @@ function App() {
 		}
 	};
 
-	const saveRules = async (rules, debounceMs = settings.debounceMs, atemDelayMs = settings.atemDelayMs, automationEnabled = settings.automationEnabled) => {
-		const nextSettings = { ...settings, rules, automationEnabled, debounceMs: Number(debounceMs), atemDelayMs: Number(atemDelayMs) };
+	const saveRules = async (rules, automationEnabled = settings.automationEnabled, successNotice = 'Szenenregeln gespeichert.') => {
+		const nextSettings = { ...settings, rules, automationEnabled };
 		setSettings(nextSettings);
 		setBusy(true);
 		try {
 			const saved = await ptzControl.saveSettings(nextSettings);
 			setSettings(saved);
-			setNotice('Regeln und Verzögerungen gespeichert.');
+			setNotice(successNotice);
 		} catch (error) {
 			setNotice(`Regeln konnten nicht gespeichert werden: ${error.message}`);
 		} finally { setBusy(false); }
@@ -195,7 +195,7 @@ function App() {
 			id: makeId(), name: `Sprechstelle ${(settings.rules || []).length + 1}`, enabled: true,
 			microphoneSystemId: microphoneSystem.id, seatNumber: 1, cameraId: camera.id, preset: 1
 		};
-		saveRules([...(settings.rules || []), rule], settings.debounceMs, settings.atemDelayMs,
+		saveRules([...(settings.rules || []), rule],
 			settings.automationEnabled || !(settings.rules || []).length);
 	};
 

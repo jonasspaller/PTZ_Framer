@@ -203,6 +203,19 @@
 	font: 11px 'DM Mono', monospace
 }
 
+.delay-input .delay-value {
+	display: inline-flex;
+	align-items: center;
+	width: 110px;
+	height: 36px;
+	border: 1px solid #34424b;
+	border-radius: 5px;
+	background: #111a21;
+	color: #e5ecef;
+	padding: 0 10px;
+	font: 11px 'DM Mono', monospace
+}
+
 .delay-input small {
 	color: #7d8b95;
 	font: 10px 'DM Mono', monospace
@@ -1443,4 +1456,70 @@
 	font: 7px 'DM Mono', monospace;
 	font-style: normal;
 	letter-spacing: .4px
+}
+
+.auto-assign-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 20;
+	display: grid;
+	place-items: center;
+	padding: 20px;
+	background: #080d12cc;
+	backdrop-filter: blur(3px)
+}
+
+.auto-assign-dialog {
+	width: min(100%, 460px);
+	padding: 24px;
+	border: 1px solid #35444d;
+	border-radius: 10px;
+	background: #17212a;
+	box-shadow: 0 24px 80px #0009
+}
+
+.auto-assign-dialog h2 {
+	margin-top: 8px;
+	font: 650 18px Manrope, sans-serif
+}
+
+.auto-assign-dialog>p {
+	margin-top: 8px;
+	color: #9aa7af;
+	font-size: 11px;
+	line-height: 1.55
+}
+
+.auto-assign-dialog>label {
+	display: grid;
+	gap: 7px;
+	margin-top: 18px;
+	color: #b8c2c8;
+	font-size: 10px
+}
+
+.auto-assign-dialog>label input {
+	width: 100%;
+	height: 38px;
+	border: 1px solid #34424b;
+	border-radius: 5px;
+	background: #111a21;
+	color: #e5ecef;
+	padding: 0 11px;
+	font: 12px 'DM Mono', monospace
+}
+
+.auto-assign-dialog>small {
+	display: block;
+	margin-top: 8px;
+	color: #7f8c96;
+	font-size: 9px;
+	line-height: 1.5
+}
+
+.auto-assign-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 22px
 }
