@@ -1,20 +1,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { PanasonicCameraAdapter } = require('../adapters/panasonic-camera');
-const { ShureMxcwAdapter } = require('../adapters/shure-mxcw');
-const { BlackmagicAtemAdapter } = require('../adapters/blackmagic-atem');
 const { AutomationTcpServer } = require('../adapters/automation-tcp-server');
+const { getPlugin, getPluginCatalog, getDeviceType, createAdapter: createPluginAdapter } = require('./plugin-registry');
 
-const DEVICE_TYPES = new Set(['panasonic-ptz', 'shure-mxcw', 'blackmagic-atem']);
 const DEFAULT_SETTINGS = {
-	schemaVersion: 8,
-	devices: [
-		{ id: 'camera-1', type: 'panasonic-ptz', model: 'AW-UE80', name: 'Kamera 1', host: '192.168.1.81', port: 80 },
-		{ id: 'camera-2', type: 'panasonic-ptz', model: 'AW-UE80', name: 'Kamera 2', host: '192.168.1.82', port: 80 },
-		{ id: 'mxcw-1', type: 'shure-mxcw', name: 'Shure MXCW', host: '', port: 2202 },
-		{ id: 'atem-1', type: 'blackmagic-atem', name: 'Blackmagic ATEM', host: '', port: 9910, inputCount: 4 }
-	],
+	schemaVersion: 9,
+	installedPlugins: [],
+	devices: [],
 	rules: [],
 	automationEnabled: false,
 	debounceMs: 1500,
@@ -53,35 +46,42 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		}
 
 		devices = devices.map((device) => device?.type === 'panasonic-aw-ue80' ? { ...device, type: 'panasonic-ptz' } : device);
+		const inferredPluginIds = [...new Set(devices.map((device) => getDeviceType(device?.type)?.pluginId).filter(Boolean))];
+		const installedPlugins = Array.isArray(input.installedPlugins)
+			? [...new Set(input.installedPlugins.filter((pluginId) => getPlugin(pluginId)))]
+			: inferredPluginIds;
+		const installedPluginSet = new Set(installedPlugins);
 		const seenIds = new Set();
 		const normalizedDevices = devices.slice(0, 100).flatMap((device, index) => {
-			if (!device || !DEVICE_TYPES.has(device.type)) return [];
+			const typeDefinition = getDeviceType(device?.type);
+			if (!device || !typeDefinition || !installedPluginSet.has(typeDefinition.pluginId)) return [];
 			let id = String(device.id || `${device.type}-${index + 1}`).slice(0, 80);
 			if (seenIds.has(id)) id = `${id.slice(0, 40)}-${randomUUID()}`;
 			seenIds.add(id);
-			const typeName = {
-				'panasonic-ptz': 'Kamera',
-				'shure-mxcw': 'Shure MXCW',
-				'blackmagic-atem': 'Blackmagic ATEM'
-			}[device.type];
+			const typeName = typeDefinition.label;
 			return [{
 				id,
 				type: device.type,
+				pluginId: typeDefinition.pluginId,
+				category: typeDefinition.category,
+				typeLabel: typeDefinition.label,
+				pluginName: getPlugin(typeDefinition.pluginId)?.name || typeDefinition.label,
 				name: String(device.name || `${typeName} ${index + 1}`).trim().slice(0, 80),
 				host: String(device.host || '').trim().slice(0, 255),
-				port: validPort(device.port, { 'panasonic-ptz': 80, 'shure-mxcw': 2202, 'blackmagic-atem': 9910 }[device.type]),
-				...(device.type === 'panasonic-ptz' ? {
-					model: String(device.model || 'AW-UE80').trim().slice(0, 80),
-					username: String(device.username || '').slice(0, 128),
-					password: String(device.password || '').slice(0, 256),
+				port: validPort(device.port, typeDefinition.defaultPort),
+				...Object.fromEntries((typeDefinition.settingsFields || []).map((field) => [field.key,
+					field.key === 'inputCount'
+						? (Number(device[field.key]) === 8 ? 8 : 4)
+						: String(device[field.key] ?? field.defaultValue ?? '').slice(0, field.type === 'password' ? 256 : 128)
+				])),
+				...(typeDefinition.category === 'camera' ? {
 					switcherId: String(device.switcherId || ''),
 					inputNumber: Number(device.inputNumber) || null
 				} : {}),
-				...(device.type === 'blackmagic-atem' ? { inputCount: Number(device.inputCount) === 8 ? 8 : 4 } : {})
 			}];
 		});
 		const legacyOverview = input.overview || {};
-		for (const camera of normalizedDevices.filter((device) => device.type === 'panasonic-ptz')) {
+		for (const camera of normalizedDevices.filter((device) => getDeviceType(device.type)?.category === 'camera')) {
 			const legacyRuleRoutes = (Array.isArray(input.rules) ? input.rules : [])
 				.filter((rule) => String(rule?.cameraId) === camera.id && rule?.switcherId)
 				.map((rule) => ({ switcherId: String(rule.switcherId), inputNumber: Number(rule.inputNumber) }));
@@ -93,7 +93,7 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 					: [])
 			];
 			const cameraRoute = legacyRoutes.find((route) => {
-				const switcher = normalizedDevices.find((device) => device.id === route.switcherId && device.type === 'blackmagic-atem');
+				const switcher = normalizedDevices.find((device) => device.id === route.switcherId && getDeviceType(device.type)?.category === 'video-mixer');
 				return switcher && Number.isSafeInteger(route.inputNumber) && route.inputNumber >= 1 && route.inputNumber <= switcher.inputCount;
 			});
 			camera.switcherId = cameraRoute?.switcherId || '';
@@ -105,7 +105,8 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 			if (!rule || !deviceIds.has(String(rule.microphoneSystemId)) || !deviceIds.has(String(rule.cameraId))) return [];
 			const microphoneSystem = normalizedDevices.find((device) => device.id === String(rule.microphoneSystemId));
 			const camera = normalizedDevices.find((device) => device.id === String(rule.cameraId));
-			if (microphoneSystem?.type !== 'shure-mxcw' || camera?.type !== 'panasonic-ptz') return [];
+			if (!getDeviceType(microphoneSystem?.type)?.capabilities.includes('microphone.active-speakers')
+				|| !getDeviceType(camera?.type)?.capabilities.includes('camera.preset.recall')) return [];
 			const seatNumber = Number(rule.seatNumber);
 			const preset = Number(rule.preset);
 			if (!Number.isSafeInteger(seatNumber) || seatNumber < 1 || !Number.isSafeInteger(preset) || preset < 1 || preset > 100) return [];
@@ -120,14 +121,15 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		const atemDelayValue = Number(input.atemDelayMs ?? DEFAULT_SETTINGS.atemDelayMs);
 		const atemDelayMs = Number.isSafeInteger(atemDelayValue) ? Math.min(10000, Math.max(0, atemDelayValue)) : DEFAULT_SETTINGS.atemDelayMs;
 		const overviewInput = input.overview;
-		const overviewCamera = normalizedDevices.find((device) => device.id === String(overviewInput?.cameraId || '') && device.type === 'panasonic-ptz');
+		const overviewCamera = normalizedDevices.find((device) => device.id === String(overviewInput?.cameraId || '')
+			&& getDeviceType(device.type)?.capabilities.includes('camera.preset.recall'));
 		const overviewPreset = Number(overviewInput?.preset);
 		const overview = overviewCamera && Number.isSafeInteger(overviewPreset) && overviewPreset > 0 && overviewPreset <= 100
 			? { cameraId: overviewCamera.id, preset: overviewPreset }
 			: null;
 		const automationEnabled = typeof input.automationEnabled === 'boolean' ? input.automationEnabled : rules.some((rule) => rule.enabled);
 		const tallyEnabled = input.tallyEnabled === true;
-		return { schemaVersion: 8, devices: normalizedDevices, rules, automationEnabled, debounceMs, atemDelayMs, tallyEnabled, overview };
+		return { schemaVersion: 9, installedPlugins, devices: normalizedDevices, rules, automationEnabled, debounceMs, atemDelayMs, tallyEnabled, overview };
 	}
 
 	function loadSettingsOnce() {
@@ -142,10 +144,11 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 	}
 
 	function createAdapter(device) {
-		if (device.type === 'panasonic-ptz') return new PanasonicCameraAdapter(device.name, device.model);
-		if (device.type === 'shure-mxcw') return new ShureMxcwAdapter(device.name, () => ++activationSequence);
-		return new BlackmagicAtemAdapter(device.name, () => {
+		return createPluginAdapter(device, {
+			nextActivationSequence: () => ++activationSequence,
+			onProgramInputChange: () => {
 			syncCameraTallies().catch((error) => console.error('Kamera-Tally konnte nicht aktualisiert werden:', error.message));
+			}
 		});
 	}
 
@@ -171,29 +174,30 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 				adapter.port = device.port;
 			}
 			adapter.name = device.name;
-			if (device.type === 'panasonic-ptz') {
+			if (getDeviceType(device.type)?.category === 'camera') {
 				adapter.model = device.model;
 				adapter.username = device.username;
 				adapter.password = device.password;
 			}
-			if (device.type === 'blackmagic-atem') adapter.inputCount = device.inputCount;
-			if (adapter.deviceType === 'shure-mxcw' && !adapter.ruleListenerAttached) {
+			if (getDeviceType(device.type)?.category === 'video-mixer') adapter.inputCount = device.inputCount;
+			if (getDeviceType(device.type)?.capabilities.includes('microphone.active-speakers') && !adapter.ruleListenerAttached) {
 				adapter.on('speaker-change', (event) => handleSpeakerChange(device.id, event));
 				adapter.ruleListenerAttached = true;
 			}
+			if (typeof adapter.updateConfig === 'function') adapter.updateConfig(structuredClone(device));
 		}
 	}
 
 	async function syncCameraTallies() {
 		const activeCameraIds = new Set();
 		if (settings.tallyEnabled) {
-			for (const camera of settings.devices.filter((device) => device.type === 'panasonic-ptz' && device.switcherId && device.inputNumber)) {
+			for (const camera of settings.devices.filter((device) => getDeviceType(device.type)?.capabilities.includes('camera.tally') && device.switcherId && device.inputNumber)) {
 				const switcher = adapters.get(camera.switcherId);
 				const status = switcher?.getStatus();
 				if (status?.state === 'connected' && status.programInput === camera.inputNumber) activeCameraIds.add(camera.id);
 			}
 		}
-		const updates = settings.devices.filter((device) => device.type === 'panasonic-ptz')
+		const updates = settings.devices.filter((device) => getDeviceType(device.type)?.capabilities.includes('camera.tally'))
 			.map((device) => {
 				const adapter = adapters.get(device.id);
 				return ['reachable', 'connected'].includes(adapter?.getStatus().state)
@@ -226,7 +230,8 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 	async function runRulesForSpeaker(rules, executionId) {
 		const outcomes = await Promise.all(rules.map(async (rule) => {
 			const camera = adapters.get(rule.cameraId);
-			const cameraConfig = settings.devices.find((device) => device.id === rule.cameraId && device.type === 'panasonic-ptz');
+			const cameraConfig = settings.devices.find((device) => device.id === rule.cameraId
+				&& getDeviceType(device.type)?.capabilities.includes('camera.preset.recall'));
 			const switcher = cameraConfig?.switcherId ? adapters.get(cameraConfig.switcherId) : null;
 			const failures = [];
 			const stillCurrent = () => settings.automationEnabled && executionId === latestExecutionId;
@@ -249,7 +254,7 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 
 	function getLatestRuleTarget() {
 		if (!settings.automationEnabled) return null;
-		const allActiveSpeakers = settings.devices.filter((device) => device.type === 'shure-mxcw')
+		const allActiveSpeakers = settings.devices.filter((device) => getDeviceType(device.type)?.capabilities.includes('microphone.active-speakers'))
 			.flatMap((device) => (adapters.get(device.id)?.getStatus().activeSpeakers || [])
 				.map((speaker) => ({ microphoneSystemId: device.id, seatNumber: speaker.seatNumber, activatedAt: speaker.activatedAt })));
 		if (allActiveSpeakers.length === 0 && settings.overview) {
@@ -374,7 +379,11 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 	function saveSettings(input = {}) {
 		loadSettingsOnce();
 		if (!Array.isArray(input.devices)) throw new Error('Geräteeinstellungen enthalten keine Geräteliste.');
-		const unsupportedDevice = input.devices.find((device) => !device || !DEVICE_TYPES.has(device.type));
+		const requestedPlugins = new Set(Array.isArray(input.installedPlugins)
+			? input.installedPlugins
+			: input.devices.map((device) => getDeviceType(device?.type)?.pluginId).filter(Boolean));
+		const unsupportedDevice = input.devices.find((device) => !device || !getDeviceType(device.type)
+			|| !requestedPlugins.has(getDeviceType(device.type)?.pluginId));
 		if (unsupportedDevice) throw new Error(`Nicht unterstützter Gerätetyp: ${unsupportedDevice?.type || 'unbekannt'}`);
 		settings = normalizeSettings(input);
 		syncAdapters();
@@ -387,9 +396,35 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		return getSettings();
 	}
 
+	function getPlugins() {
+		loadSettingsOnce();
+		return getPluginCatalog(settings.installedPlugins);
+	}
+
+	function installPlugin(pluginId) {
+		loadSettingsOnce();
+		if (!getPlugin(pluginId)) throw new Error('Plugin im lokalen Katalog nicht gefunden.');
+		if (!settings.installedPlugins.includes(pluginId)) {
+			saveSettings({ ...settings, installedPlugins: [...settings.installedPlugins, pluginId] });
+		}
+		return { plugins: getPlugins(), settings: getSettings() };
+	}
+
+	function uninstallPlugin(pluginId) {
+		loadSettingsOnce();
+		if (!getPlugin(pluginId)) throw new Error('Plugin im lokalen Katalog nicht gefunden.');
+		const deviceTypeNames = getPlugin(pluginId).devices.map((device) => device.type);
+		if (settings.devices.some((device) => deviceTypeNames.includes(device.type))) {
+			throw new Error('Entferne zuerst alle Geräte dieses Plugins.');
+		}
+		saveSettings({ ...settings, installedPlugins: settings.installedPlugins.filter((id) => id !== pluginId) });
+		return { plugins: getPlugins(), settings: getSettings() };
+	}
+
 	function setMicrophoneStatus(microphoneSystemId, seatNumber, active) {
 		loadSettingsOnce();
-		const system = settings.devices.find((device) => device.id === microphoneSystemId && device.type === 'shure-mxcw');
+		const system = settings.devices.find((device) => device.id === microphoneSystemId
+			&& getDeviceType(device.type)?.capabilities.includes('microphone.active-speakers'));
 		if (!system) throw new Error('Das ausgewählte MXCW-System wurde nicht gefunden.');
 		const adapter = adapters.get(system.id);
 		return adapter.setSpeakerStatus(seatNumber, Boolean(active));
@@ -397,7 +432,8 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 
 	function controlCamera(cameraId, action, preset) {
 		loadSettingsOnce();
-		const camera = settings.devices.find((device) => device.id === cameraId && device.type === 'panasonic-ptz');
+		const camera = settings.devices.find((device) => device.id === cameraId
+			&& getDeviceType(device.type)?.capabilities.includes('camera.preset.recall'));
 		if (!camera) throw new Error('Die ausgewählte Kamera wurde nicht gefunden.');
 		const adapter = adapters.get(camera.id);
 		if (action === 'recallPreset') return adapter.recallPreset(preset);
@@ -407,13 +443,17 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 
 	function setAtemProgramInput(switcherId, inputNumber) {
 		loadSettingsOnce();
-		const switcher = settings.devices.find((device) => device.id === switcherId && device.type === 'blackmagic-atem');
+		const switcher = settings.devices.find((device) => device.id === switcherId
+			&& getDeviceType(device.type)?.capabilities.includes('mixer.program-input'));
 		if (!switcher) throw new Error('Der ausgewählte ATEM-Mischer wurde nicht gefunden.');
 		return adapters.get(switcher.id).changeProgramInput(inputNumber);
 	}
 
 	return {
 		getSettings,
+		getPlugins,
+		installPlugin,
+		uninstallPlugin,
 		saveSettings,
 		setAutomationEnabled,
 		setMicrophoneStatus,
@@ -456,7 +496,7 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 			}));
 			const detectedModels = new Map(results.flatMap((result, index) => {
 				const device = settings.devices[index];
-				return result.status === 'fulfilled' && result.value.detectedModel && device.type === 'panasonic-ptz'
+				return result.status === 'fulfilled' && result.value.detectedModel && getDeviceType(device.type)?.category === 'camera'
 					? [[device.id, result.value.detectedModel]]
 					: [];
 			}));

@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { cameraType, mxcwType } from './common.jsx';
 
-export default function RulesPage({ settings, status, saveRules, addRule, busy, notice }) {
+export default function RulesPage({ settings, plugins, status, saveRules, addRule, busy, notice }) {
   const rules = settings.rules || [];
   const [draftRules, setDraftRules] = useState(rules);
   const [debounceDraft, setDebounceDraft] = useState(String(settings.debounceMs ?? 1500));
@@ -12,8 +11,10 @@ export default function RulesPage({ settings, status, saveRules, addRule, busy, 
     setAtemDelayDraft(String(settings.atemDelayMs ?? 2000));
   }, [settings.rules, settings.debounceMs, settings.atemDelayMs]);
   const devices = settings.devices || [];
-  const cameras = devices.filter((device) => device.type === cameraType);
-  const microphones = devices.filter((device) => device.type === mxcwType);
+	const cameras = devices.filter((device) => device.category === 'camera'
+		&& plugins.some((plugin) => plugin.devices.some((type) => type.type === device.type && type.capabilities.includes('camera.preset.recall'))));
+	const microphones = devices.filter((device) => device.category === 'microphone-system'
+		&& plugins.some((plugin) => plugin.devices.some((type) => type.type === device.type && type.capabilities.includes('microphone.active-speakers'))));
   const update = (id, field, value) => setDraftRules((current) => current.map((rule) => rule.id === id ? { ...rule, [field]: value } : rule));
   const saveDrafts = () => {
     const delay = Number(debounceDraft);
@@ -44,10 +45,10 @@ export default function RulesPage({ settings, status, saveRules, addRule, busy, 
       return <section className={`rule-card ${activityClass}`} style={{ '--rule-progress': `${progress}%` }} title={activityTitle} key={rule.id}>
       <div className="rule-fields">
         <div className="rule-title"><small>REGEL</small><h2>Sprechstelle {Number(rule.seatNumber) > 0 ? rule.seatNumber : '…'}</h2></div>
-        <label>MXCW-System<select value={rule.microphoneSystemId} onChange={(event) => update(rule.id, 'microphoneSystemId', event.target.value)}>{microphones.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}</select></label>
+		<label>Mikrofonsystem<select value={rule.microphoneSystemId} onChange={(event) => update(rule.id, 'microphoneSystemId', event.target.value)}>{microphones.map((device) => <option key={device.id} value={device.id}>{device.pluginName || device.typeLabel}: {device.name}</option>)}</select></label>
         <label>Sprechstelle Nr.<input type="number" min="1" value={rule.seatNumber} onChange={(event) => update(rule.id, 'seatNumber', event.target.value)} /></label>
-        <label>Kamera<select value={rule.cameraId} onChange={(event) => update(rule.id, 'cameraId', event.target.value)}>{cameras.map((device) => <option key={device.id} value={device.id}>{device.switcherId ? `${device.name} · ATEM ${device.inputNumber}` : device.name}</option>)}</select></label>
-        <label>Preset<input type="number" min="1" max="100" value={rule.preset} onChange={(event) => update(rule.id, 'preset', event.target.value)} /></label>
+		<label>Kamera<select value={rule.cameraId} onChange={(event) => update(rule.id, 'cameraId', event.target.value)}>{cameras.map((device) => <option key={device.id} value={device.id}>{device.pluginName || device.typeLabel}: {device.name}{device.switcherId ? ` · ATEM ${device.inputNumber}` : ''}</option>)}</select></label>
+		<label>Preset abrufen<input type="number" min="1" max="100" value={rule.preset} onChange={(event) => update(rule.id, 'preset', event.target.value)} /></label>
         <label className="rule-enabled"><span>Status</span><span className="rule-enabled-choice"><input type="checkbox" checked={rule.enabled} disabled={busy} onChange={(event) => update(rule.id, 'enabled', event.target.checked)} /> Aktiv</span></label>
         <button className="remove-device rule-remove" disabled={busy} onClick={() => setDraftRules((current) => current.filter((item) => item.id !== rule.id))}>Entfernen</button>
       </div>

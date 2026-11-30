@@ -1,6 +1,6 @@
 # PTZ Mic Control
 
-Electron + React application for automatically directing Panasonic PTZ cameras based on active Shure MXCW microphones. The UI and secure Electron boundary are in place; device control is currently a scaffold and does not issue camera movement commands yet.
+Electron + React application for directing PTZ cameras, microphones, and video mixers through installable built-in device plugins.
 
 ## Development
 
@@ -11,6 +11,8 @@ Electron + React application for automatically directing Panasonic PTZ cameras b
 - On macOS, create a Windows installer with `npm run package:win` (cross-platform packaging can require Windows build tooling/Wine).
 
 The repository is organized as npm workspaces: `apps/web` contains the React interface, `apps/server` provides HTTP/SSE, `apps/electron` packages the desktop shell, and `packages/core` plus `packages/adapters` contain shared device logic. Electron restarts automatically when files in its app, the server, or shared packages change. Vite continues to hot-reload the web interface.
+
+Developers adding built-in device plugins should start with [Plugin Development](docs/PLUGIN_DEVELOPMENT.md). The current catalog activates plugins bundled with the application; loading third-party packages from disk or an online store is not implemented yet.
 
 ## HTTP API server
 

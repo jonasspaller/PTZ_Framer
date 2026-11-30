@@ -106,6 +106,9 @@ function createHttpServer({ deviceService, host = '127.0.0.1', port = 3000, stat
 
         if (request.method === 'GET' && resource === 'status' && segments.length === 1) result = deviceService.getStatus();
         else if (request.method === 'GET' && resource === 'settings' && segments.length === 1) result = deviceService.getSettings();
+        else if (request.method === 'GET' && resource === 'plugins' && segments.length === 1) result = deviceService.getPlugins();
+        else if (request.method === 'POST' && resource === 'plugins' && action === 'install' && segments.length === 3) result = deviceService.installPlugin(id);
+        else if (request.method === 'POST' && resource === 'plugins' && action === 'uninstall' && segments.length === 3) result = deviceService.uninstallPlugin(id);
         else if (request.method === 'PUT' && resource === 'settings' && segments.length === 1) result = deviceService.saveSettings(await readJson(request));
         else if (request.method === 'PUT' && resource === 'automation' && segments.length === 1) {
           const body = await readJson(request);

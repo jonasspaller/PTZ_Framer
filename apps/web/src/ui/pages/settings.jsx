@@ -1,15 +1,17 @@
 import React, { useState } from 'react';
-import { cameraType, mxcwType, atemType, StatusPill } from './common.jsx';
+import { StatusPill } from './common.jsx';
 
-function CategoryHeader({ title, description, onAdd, addLabel }) {
-	return <div className="settings-category-head"><div><h2>{title}</h2><p>{description}</p></div>{onAdd && <button className="button secondary" onClick={onAdd}>＋ {addLabel}</button>}</div>;
+function CategoryHeader({ title, description, typeOptions = [], selectedType, onSelectType, onAdd, addLabel }) {
+	return <div className="settings-category-head"><div><h2>{title}</h2><p>{description}</p></div>{onAdd && <div className="settings-add-device">{typeOptions.length > 0 && <select aria-label={`${title} Gerätetyp`} value={selectedType || typeOptions[0].type} onChange={(event) => onSelectType(event.target.value)}>{typeOptions.map((type) => <option key={type.type} value={type.type}>{type.label}</option>)}</select>}<button className="button secondary" disabled={!typeOptions.length} onClick={onAdd}>＋ {addLabel}</button></div>}</div>;
 }
 
-export default function SettingsPage({ settings, updateDevice, updateOverview, updateGlobal, addDevice, removeDevice, statusFor, onSave, busy }) {
+export default function SettingsPage({ settings, plugins, updateDevice, updateOverview, updateGlobal, addDevice, removeDevice, statusFor, onSave, busy }) {
 	const [dirty, setDirty] = useState(false);
-	const cameras = settings.devices.filter((device) => device.type === cameraType);
-	const microphones = settings.devices.filter((device) => device.type === mxcwType);
-	const switchers = settings.devices.filter((device) => device.type === atemType);
+	const [selectedTypes, setSelectedTypes] = useState({});
+	const typeOptions = (category) => plugins.filter((plugin) => plugin.installed).flatMap((plugin) => plugin.devices).filter((device) => device.category === category);
+	const cameras = settings.devices.filter((device) => device.category === 'camera');
+	const microphones = settings.devices.filter((device) => device.category === 'microphone-system');
+	const switchers = settings.devices.filter((device) => device.category === 'video-mixer');
 	const overview = settings.overview || {};
 	const overviewCamera = cameras.find((device) => device.id === overview.cameraId);
 	const overviewSwitcher = switchers.find((device) => device.id === overviewCamera?.switcherId);
@@ -19,6 +21,11 @@ export default function SettingsPage({ settings, updateDevice, updateOverview, u
 	const changeGlobal = (...args) => { setDirty(true); updateGlobal(...args); };
 	const add = (type) => { setDirty(true); addDevice(type); };
 	const remove = (id) => { setDirty(true); removeDevice(id); };
+	const addCategoryDevice = (category) => {
+		const options = typeOptions(category);
+		const type = selectedTypes[category] || options[0]?.type;
+		if (type) add(type);
+	};
 	const assignCameraMixer = (camera, switcherId) => {
 		changeDevice(camera.id, 'switcherId', switcherId);
 		changeDevice(camera.id, 'inputNumber', switcherId ? 1 : null);
@@ -26,20 +33,20 @@ export default function SettingsPage({ settings, updateDevice, updateOverview, u
 	const save = async () => { if (await onSave()) setDirty(false); };
 
 	const deviceRow = (device) => {
-		const camera = device.type === cameraType;
-		const switcher = device.type === atemType;
+		const camera = device.category === 'camera';
+		const switcher = device.category === 'video-mixer';
+		const definition = plugins.flatMap((plugin) => plugin.devices).find((type) => type.type === device.type);
 		const assignedSwitcher = switchers.find((item) => item.id === device.switcherId);
 		return <article className="settings-device-row" key={device.id}>
-			<div className="settings-device-heading"><div><small>{camera ? `PANASONIC · ${device.model || 'PTZ'}` : switcher ? 'BLACKMAGIC · ATEM' : 'SHURE · MXCW'}</small><b>{device.name}</b></div><StatusPill state={statusFor(device).state} /><button className="remove-device" disabled={busy} onClick={() => remove(device.id)}>Entfernen</button></div>
+			<div className="settings-device-heading"><div><small>{device.pluginName || device.typeLabel || 'GERÄTE-PLUGIN'} · {device.typeLabel || device.category}</small><b>{device.name}</b></div><StatusPill state={statusFor(device).state} /><button className="remove-device" disabled={busy} onClick={() => remove(device.id)}>Entfernen</button></div>
 			<div className="settings-device-fields">
 				<label>Name<input value={device.name} maxLength="80" onChange={(event) => changeDevice(device.id, 'name', event.target.value)} /></label>
 				<label>IP-Adresse / Hostname<input value={device.host} maxLength="255" placeholder="z. B. 192.168.1.81" onChange={(event) => changeDevice(device.id, 'host', event.target.value)} /></label>
 				<label>Steuerport<input type="number" min="1" max="65535" value={device.port} onChange={(event) => changeDevice(device.id, 'port', event.target.value)} /></label>
-				{switcher && <label>Program-Eingänge<select value={device.inputCount || 4} onChange={(event) => changeDevice(device.id, 'inputCount', Number(event.target.value))}><option value={4}>4 Eingänge</option><option value={8}>8 Eingänge</option></select></label>}
+				{(definition?.settingsFields || []).map((field) => <label key={field.key}>{field.label}{field.type === 'select'
+					? <select value={device[field.key] ?? field.options?.[0]?.value ?? ''} onChange={(event) => changeDevice(device.id, field.key, field.type === 'select' && typeof field.options?.[0]?.value === 'number' ? Number(event.target.value) : event.target.value)}>{field.options?.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
+					: <input type={field.type || 'text'} autoComplete={field.autocomplete} value={device[field.key] ?? field.defaultValue ?? ''} maxLength="256" placeholder={field.placeholder} onChange={(event) => changeDevice(device.id, field.key, event.target.value)} />}</label>)}
 				{camera && <>
-					<label>Kameramodell<input value={device.model || 'AW-UE80'} maxLength="80" placeholder="z. B. AW-HW40, AW-UE150, AW-UE80" onChange={(event) => changeDevice(device.id, 'model', event.target.value)} /></label>
-					<label>Benutzername<input autoComplete="username" value={device.username || ''} onChange={(event) => changeDevice(device.id, 'username', event.target.value)} /></label>
-					<label>Passwort<input type="password" autoComplete="new-password" value={device.password || ''} onChange={(event) => changeDevice(device.id, 'password', event.target.value)} /></label>
 					<label>ATEM-Mischer<select value={device.switcherId || ''} onChange={(event) => assignCameraMixer(device, event.target.value)}><option value="">Keine Umschaltung</option>{switchers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
 					<label>ATEM-Eingang<select value={device.inputNumber ?? ''} disabled={!assignedSwitcher} onChange={(event) => changeDevice(device.id, 'inputNumber', Number(event.target.value))}>
 						{assignedSwitcher ? Array.from({ length: assignedSwitcher.inputCount || 4 }, (_, index) => <option key={index + 1} value={index + 1}>Eingang {index + 1}</option>) : <option value="">Kein Mischer</option>}
@@ -67,11 +74,11 @@ export default function SettingsPage({ settings, updateDevice, updateOverview, u
 		</section>
 
 		<section className="settings-category">
-			<CategoryHeader title="Kameras" description="Panasonic PTZ-Kameras und Zugangsdaten." onAdd={() => add(cameraType)} addLabel="Kamera anlegen" />
+			<CategoryHeader title="Kameras" description="Kameratypen aus installierten Plugins." typeOptions={typeOptions('camera')} selectedType={selectedTypes.camera} onSelectType={(type) => setSelectedTypes((current) => ({ ...current, camera: type }))} onAdd={() => addCategoryDevice('camera')} addLabel="Kamera anlegen" />
 			{cameras.length ? <div className="settings-device-list">{cameras.map(deviceRow)}</div> : <div className="settings-empty">Noch keine Kameras eingerichtet.</div>}
 		</section>
-		<section className="settings-category"><CategoryHeader title="Mikrofone" description="Shure MXCW-Systeme für aktive Sprechstellen." onAdd={() => add(mxcwType)} addLabel="Mikrofon anlegen" />{microphones.length ? <div className="settings-device-list">{microphones.map(deviceRow)}</div> : <div className="settings-empty">Noch keine MXCW-Systeme eingerichtet.</div>}</section>
-		<section className="settings-category"><CategoryHeader title="Videomischer" description="Blackmagic ATEM-Verbindungen und verfügbare Program-Eingänge." onAdd={() => add(atemType)} addLabel="Mischer anlegen" />{switchers.length ? <div className="settings-device-list">{switchers.map(deviceRow)}</div> : <div className="settings-empty">Noch keine ATEM-Mischer eingerichtet.</div>}</section>
+		<section className="settings-category"><CategoryHeader title="Mikrofone" description="Mikrofon-Systeme für aktive Sprechstellen." typeOptions={typeOptions('microphone-system')} selectedType={selectedTypes['microphone-system']} onSelectType={(type) => setSelectedTypes((current) => ({ ...current, 'microphone-system': type }))} onAdd={() => addCategoryDevice('microphone-system')} addLabel="Mikrofon anlegen" />{microphones.length ? <div className="settings-device-list">{microphones.map(deviceRow)}</div> : <div className="settings-empty">Noch keine Mikrofon-Systeme eingerichtet.</div>}</section>
+		<section className="settings-category"><CategoryHeader title="Videomischer" description="Videomischer und verfügbare Program-Eingänge." typeOptions={typeOptions('video-mixer')} selectedType={selectedTypes['video-mixer']} onSelectType={(type) => setSelectedTypes((current) => ({ ...current, 'video-mixer': type }))} onAdd={() => addCategoryDevice('video-mixer')} addLabel="Mischer anlegen" />{switchers.length ? <div className="settings-device-list">{switchers.map(deviceRow)}</div> : <div className="settings-empty">Noch keine Videomischer eingerichtet.</div>}</section>
 
 		{dirty && <div className="settings-save-bar"><span>{busy ? 'Änderungen werden gespeichert …' : 'Ungespeicherte Änderungen'}</span><button className="button primary" disabled={busy} onClick={save}>{busy ? 'Speichert …' : 'Einstellungen speichern'}</button></div>}
 	</div>;
