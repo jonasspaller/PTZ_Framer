@@ -1,4 +1,5 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, dialog } = require('electron');
+const { autoUpdater } = require('electron-updater');
 const path = require('node:path');
 const { createDeviceService } = require('../../packages/core/device-service');
 const { createHttpServer } = require('../server/http-server');
@@ -10,6 +11,92 @@ const apiServer = createHttpServer({
 	port: app.isPackaged ? 0 : 3100
 });
 let apiOrigin = '';
+let updateCheckInProgress = false;
+let updateMenuLabel = 'Nach Updates suchen…';
+
+autoUpdater.autoDownload = false;
+autoUpdater.autoInstallOnAppQuit = true;
+
+function showUpdateDialog(options) {
+	const parent = BrowserWindow.getFocusedWindow();
+	return parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
+}
+
+function setUpdateMenuLabel(label) {
+	updateMenuLabel = label;
+	Menu.setApplicationMenu(createApplicationMenu());
+}
+
+async function checkForUpdates() {
+	if (updateCheckInProgress) return;
+	if (!app.isPackaged) {
+		await showUpdateDialog({ type: 'info', title: 'Updates', message: 'Updates können nur in einer installierten Electron-Version gesucht werden.' });
+		return;
+	}
+	updateCheckInProgress = true;
+	try {
+		const result = await autoUpdater.checkForUpdates();
+		if (!result?.isUpdateAvailable) {
+			await showUpdateDialog({ type: 'info', title: 'Keine Updates verfügbar', message: `PTZ Mic Control ist auf dem neuesten Stand (Version ${app.getVersion()}).` });
+			return;
+		}
+		const { response } = await showUpdateDialog({
+			type: 'info',
+			title: 'Update verfügbar',
+			message: `Version ${result.updateInfo.version} ist verfügbar.`,
+			detail: 'Soll das Update jetzt heruntergeladen werden?',
+			buttons: ['Herunterladen', 'Später'],
+			defaultId: 0,
+			cancelId: 1
+		});
+		if (response === 0) {
+			setUpdateMenuLabel('Update wird geladen…');
+			await autoUpdater.downloadUpdate();
+		}
+	} catch (error) {
+		setUpdateMenuLabel('Nach Updates suchen…');
+		await showUpdateDialog({ type: 'error', title: 'Update fehlgeschlagen', message: 'Das Update konnte nicht geprüft oder heruntergeladen werden.', detail: error.message });
+	} finally {
+		updateCheckInProgress = false;
+	}
+}
+
+function createApplicationMenu() {
+	return Menu.buildFromTemplate([
+		{ role: 'fileMenu' },
+		{ role: 'editMenu' },
+		{ role: 'viewMenu' },
+		{ role: 'windowMenu' },
+		{ label: 'Hilfe', submenu: [
+			{ label: updateMenuLabel, click: checkForUpdates },
+			{ type: 'separator' },
+			{ role: 'about' }
+		] }
+	]);
+}
+
+autoUpdater.on('download-progress', (progress) => {
+	setUpdateMenuLabel(`Update wird geladen: ${Math.floor(progress.percent)} %`);
+});
+
+autoUpdater.on('update-downloaded', async (info) => {
+	setUpdateMenuLabel('Update bereit – Neustart zum Installieren');
+	const { response } = await showUpdateDialog({
+		type: 'info',
+		title: 'Update heruntergeladen',
+		message: `Version ${info.version} wurde heruntergeladen.`,
+		detail: 'Die Installation erfolgt beim Neustart der Anwendung.',
+		buttons: ['Jetzt neu starten', 'Später'],
+		defaultId: 0,
+		cancelId: 1
+	});
+	if (response === 0) autoUpdater.quitAndInstall(false, true);
+});
+
+autoUpdater.on('error', (error) => {
+	setUpdateMenuLabel('Nach Updates suchen…');
+	console.error('Electron-Update fehlgeschlagen:', error.message);
+});
 
 ipcMain.handle('api:request', async (_event, { path: requestPath, method = 'GET', body } = {}) => {
 	if (!apiOrigin || typeof requestPath !== 'string' || !requestPath.startsWith('/api/')) {
@@ -50,6 +137,7 @@ function createWindow() {
 }
 
 app.whenReady().then(async () => {
+	Menu.setApplicationMenu(createApplicationMenu());
 	const address = await apiServer.listen();
 	apiOrigin = address.origin;
 	createWindow();

@@ -16,6 +16,7 @@
     "serve": "node apps/server/index.js",
     "build": "vite build apps/web --config apps/web/vite.config.mjs",
     "package:win": "npm run build && electron-builder --win nsis --x64",
+    "publish:win": "npm run build && electron-builder --win nsis --x64 --publish always",
     "docker:build": "docker compose build",
     "docker:up": "docker compose up -d --build",
     "docker:down": "docker compose down"
@@ -23,6 +24,7 @@
   "dependencies": {
     "@vitejs/plugin-react": "6.3.0",
     "atem-connection": "3.11.1",
+    "electron-updater": "^6.8.11",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "vite": "8.3.8"
@@ -39,6 +41,13 @@
     "directories": {
       "output": "release"
     },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "jonasspaller",
+        "repo": "cam-control"
+      }
+    ],
     "files": [
       "apps/web/dist/**",
       "apps/electron/**",

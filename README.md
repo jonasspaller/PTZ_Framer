@@ -12,6 +12,12 @@ Electron + React application for directing PTZ cameras, microphones, and video m
 
 The repository is organized as npm workspaces: `apps/web` contains the React interface, `apps/server` provides HTTP/SSE, `apps/electron` packages the desktop shell, and `packages/core` plus `packages/adapters` contain shared device logic. Electron restarts automatically when files in its app, the server, or shared packages change. Vite continues to hot-reload the web interface.
 
+## Electron updates and releases
+
+Installed Electron builds can check for updates from **Hilfe → Nach Updates suchen…**. The app asks before downloading, shows download progress in the Help menu, then offers to restart and install. If installation is deferred, the downloaded update installs the next time the app exits. Docker deployments do not use this updater; publish and deploy a new GHCR image instead.
+
+To publish a Windows release, update the root `version` in `package.json`, commit and push the change, then push a matching version tag (for example `v0.1.2`). The `Publish Electron release` GitHub Actions workflow builds the NSIS installer and uploads it plus the updater metadata to the GitHub Release. The repository Actions setting must allow the workflow's `GITHUB_TOKEN` to write contents/releases. For a local release, use `GH_TOKEN` with permission to publish releases and run `npm run publish:win`.
+
 Developers adding built-in device plugins should start with [Plugin Development](docs/PLUGIN_DEVELOPMENT.md). The current catalog activates plugins bundled with the application; loading third-party packages from disk or an online store is not implemented yet.
 
 ## HTTP API server
