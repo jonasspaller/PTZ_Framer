@@ -1,5 +1,5 @@
 {
-	"name": "ptz_framer",
+	"name": "PTZ_Framer",
 	"author": "Jonas Spaller <ptzframer@josp.io>",
 	"homepage": "https://github.com/jonasspaller/PTZ_Framer",
 	"version": "0.2.3-rc1",
@@ -39,7 +39,7 @@
 		"wait-on": "9.5.1"
 	},
 	"build": {
-		"appId": "de.jonasspaller.ptz_framer",
+		"appId": "de.jonasspaller.PTZ_Framer",
 		"productName": "PTZ_Framer",
 		"directories": {
 			"output": "release"
