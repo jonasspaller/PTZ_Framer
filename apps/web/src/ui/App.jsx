@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import './settings.css';
 import VideoMixerPage from './pages/video-mixer.jsx';
 import Dashboard from './pages/dashboard.jsx';
@@ -34,8 +34,16 @@ function App() {
 	const [requiresAuthentication, setRequiresAuthentication] = useState(false);
 	const [loginError, setLoginError] = useState('');
 	const [loginBusy, setLoginBusy] = useState(false);
+	const lastConnectionTestId = useRef(null);
+	const [connectionPulseId, setConnectionPulseId] = useState(0);
 	const applyStatus = (currentStatus) => {
 		setStatus(currentStatus);
+		const testId = currentStatus.connectionTest?.id ?? 0;
+		if (lastConnectionTestId.current === null) lastConnectionTestId.current = testId;
+		else if (testId !== lastConnectionTestId.current) {
+			lastConnectionTestId.current = testId;
+			setConnectionPulseId(testId);
+		}
 		if (typeof currentStatus.automationEnabled === 'boolean') {
 			setSettings((current) => current.automationEnabled === currentStatus.automationEnabled
 				? current : { ...current, automationEnabled: currentStatus.automationEnabled });
@@ -158,7 +166,7 @@ function App() {
 			setSettingsDirty(false);
 			const result = await ptzControl.connect();
 			if (result.settings) setSettings(result.settings);
-			setStatus(result.status);
+			applyStatus(result.status);
 			setNotice(result.devices.map((device) => `${device.name}: ${device.message}`).join(' · ') || 'Keine Geräte konfiguriert.');
 		} catch (error) {
 			setNotice(`Verbindungstest fehlgeschlagen: ${error.message}`);
@@ -219,6 +227,16 @@ function App() {
 	};
 	const onlineCameras = cameras.filter((device) => ['reachable', 'connected'].includes(statusFor(device).state)).length;
 	const onlineMxcw = microphoneSystems.filter((device) => statusFor(device).state === 'connected').length;
+	const configuredDevices = settings.devices.filter((device) => String(device.host || '').trim());
+	const failedConnections = configuredDevices.filter((device) => !['reachable', 'connected'].includes(statusFor(device).state));
+	const hasUnconfiguredDevices = settings.devices.some((device) => !String(device.host || '').trim());
+	const sidebarConnection = settings.devices.length === 0
+		? { label: 'Keine Geräte eingerichtet', state: 'gray' }
+		: failedConnections.length
+			? { label: `Verbindung unterbrochen · ${failedConnections.length}`, state: 'red' }
+			: hasUnconfiguredDevices || configuredDevices.length === 0
+				? { label: 'Einrichtung ausstehend', state: 'amber' }
+				: { label: 'Alle Geräte verbunden', state: 'green' };
 
 	if (requiresAuthentication) return <AccessGate onSignIn={signIn} busy={loginBusy} error={loginError} />;
 
@@ -229,8 +247,7 @@ function App() {
 			<nav>{['Übersicht', 'Kameras', 'Videomischer', 'Mikrofone', 'Szenen', 'Plugins', 'Einstellungen'].map((item, index) => <button key={item} className={`nav-item ${activeTab === item ? 'selected' : ''}`} onClick={() => setActiveTab(item)}><span className="nav-icon">{['◫', '◎', '▣', '⌁', '▦', '◈', '⚙'][index]}</span>{item}{item === 'Kameras' && <em>{cameras.length}</em>}</button>)}</nav>
 			<div className="sidebar-bottom">
 				<div className="sidebar-notice" role="status" aria-live="polite"><span aria-hidden="true">ⓘ</span><p>{notice}</p></div>
-				<div className="connection-label"><i className={`dot ${onlineCameras || onlineMxcw ? 'green' : 'gray'}`} />{onlineCameras || onlineMxcw ? 'Geräte erreichbar' : 'System offline'}</div>
-				<div className="version">PTZ MIC CONTROL <span>v0.1.0</span></div>
+				<div className="connection-label"><i key={connectionPulseId || 'idle'} className={`dot ${sidebarConnection.state} ${connectionPulseId ? 'connection-test-pulse' : ''}`} />{sidebarConnection.label}</div>
 			</div>
 		</aside>
 		<main className="main-content">

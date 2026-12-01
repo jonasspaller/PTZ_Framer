@@ -76,7 +76,7 @@ class AutomationTcpServer {
 			if (!normalized) return;
 			commandQueue = commandQueue.then(() => handleLine(normalized)).catch(() => socket.destroy());
 		};
-		const isStandaloneCommand = (line) => /^(?:STATUS|ON|OFF|ENABLE|DISABLE|AUTOMATION ON|AUTOMATION OFF)$/i.test(line.trim());
+		const isStandaloneCommand = (line) => /^(?:STATUS|ON|OFF|ENABLE|DISABLE|AUTOMATION ON|AUTOMATION OFF|TEST CONNECTIONS)$/i.test(line.trim());
 
 		const handleLine = async (line) => {
 			if (!socket.writable) return;

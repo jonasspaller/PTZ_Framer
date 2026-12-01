@@ -35,6 +35,18 @@ class ShureMxcwAdapter extends EventEmitter {
     };
   }
 
+  checkConnection() {
+    // MXCW sends a snapshot in response to the initial GET, but does not
+    // guarantee a fresh status frame for every repeated query. The persistent
+    // TCP socket and its close/error events are the reliable health signal.
+    const connected = Boolean(this.socket && !this.socket.destroyed && !this.socket.connecting && this.state === 'connected');
+    if (!connected && this.state === 'connected') {
+      this.state = this.socket?.destroyed ? 'disconnected' : 'error';
+      this.error = 'Die MXCW-Verbindung wurde beendet.';
+    }
+    return connected;
+  }
+
   requestActiveMicrophones() {
     if (!this.socket || this.socket.destroyed) return;
     this.socket.write('< GET 0 MIC_STATUS >');

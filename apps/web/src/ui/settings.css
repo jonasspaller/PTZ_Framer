@@ -1,6 +1,33 @@
 .dot.green {
+	--connection-pulse: #65d7b5;
 	background: #65d7b5;
 	box-shadow: 0 0 7px #65d7b566
+}
+
+.dot.red {
+	--connection-pulse: #ec7373;
+	background: #ec7373;
+	box-shadow: 0 0 7px #ec737366
+}
+
+.dot.amber {
+	--connection-pulse: #e5b263;
+	background: #e5b263;
+	box-shadow: 0 0 7px #e5b26366
+}
+
+.connection-test-pulse {
+	animation: connection-test-pulse 550ms ease-out;
+}
+
+@keyframes connection-test-pulse {
+	0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--connection-pulse) 85%, transparent); transform: scale(1); }
+	45% { box-shadow: 0 0 0 7px transparent; transform: scale(1.35); }
+	100% { box-shadow: 0 0 0 0 transparent; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.connection-test-pulse { animation: none; }
 }
 
 .welcome-actions {

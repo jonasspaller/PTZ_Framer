@@ -22,6 +22,11 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 	const tcpServer = new AutomationTcpServer();
 	let settings = structuredClone(DEFAULT_SETTINGS);
 	let settingsLoaded = false;
+	let connectionMonitor = null;
+	let connectionCheckInProgress = false;
+	let connectionTestPromise = null;
+	let connectionTestSequence = 0;
+	let connectionTestState = { id: 0, active: false, success: null };
 
 	function validPort(port, fallback) {
 		const value = Number(port);
@@ -208,6 +213,47 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		for (const result of results) if (result.status === 'rejected') console.error('Kamera-Tally konnte nicht aktualisiert werden:', result.reason?.message || result.reason);
 	}
 
+	async function checkDeviceConnections() {
+		if (connectionCheckInProgress) return;
+		connectionCheckInProgress = true;
+		const testId = ++connectionTestSequence;
+		connectionTestState = { id: testId, active: true, success: null };
+		try {
+			await Promise.all(settings.devices.map(async (device) => {
+				const adapter = adapters.get(device.id);
+				if (!adapter) return;
+				if (!device.host) {
+					adapter.state = 'disconnected';
+					adapter.error = '';
+					return;
+				}
+				if (typeof adapter.checkConnection !== 'function') return;
+				try {
+					await adapter.checkConnection();
+				} catch (error) {
+					adapter.state = 'error';
+					adapter.error = error?.message || String(error);
+				}
+			}));
+		} finally {
+			const configuredDevices = settings.devices.filter((device) => String(device.host || '').trim());
+			const success = configuredDevices.every((device) => {
+				const state = adapters.get(device.id)?.getStatus().state;
+				return ['reachable', 'connected'].includes(state);
+			});
+			connectionTestState = { id: testId, active: false, success };
+			connectionCheckInProgress = false;
+		}
+	}
+
+	function startConnectionMonitor() {
+		if (connectionMonitor) return;
+		connectionMonitor = setInterval(() => {
+			checkDeviceConnections().catch((error) => console.error('Verbindungsprüfung fehlgeschlagen:', error.message));
+		}, 1000);
+		connectionMonitor.unref?.();
+	}
+
 	let pendingSpeakerTimer = null;
 	let pendingSpeaker = null;
 	let currentAppliedTargetKey = null;
@@ -363,6 +409,10 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 	}
 
 	function handleControlCommand(line) {
+		return handleControlCommandAsync(line);
+	}
+
+	async function handleControlCommandAsync(line) {
 		const command = String(line).trim().toUpperCase().replace(/\s+/g, ' ');
 		if (command === 'ON' || command === 'ENABLE' || command === 'AUTOMATION ON') {
 			setAutomationEnabled(true);
@@ -373,7 +423,84 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 			return 'Automation turned off';
 		}
 		if (command === 'STATUS') return `STATUS ${settings.automationEnabled ? 'ON' : 'OFF'}`;
-		return 'ERROR UNKNOWN_COMMAND (ON, OFF, STATUS)';
+		if (command === 'TEST CONNECTIONS') {
+			const result = await runConnectionTest();
+			if (result.devices.length === 0) return 'CONNECTION TEST NO_DEVICES';
+			const succeeded = result.devices.filter((device) => device.ok).length;
+			const failures = result.devices.filter((device) => !device.ok)
+				.map((device) => `${device.name}: ${device.message}`.replace(/[\r\n;]/g, ' '));
+			return failures.length
+				? `CONNECTION TEST FAILED ${succeeded}/${result.devices.length} - ${failures.join('; ')}`
+				: `CONNECTION TEST OK ${succeeded}/${result.devices.length}`;
+		}
+		return 'ERROR UNKNOWN_COMMAND (ON, OFF, STATUS, TEST CONNECTIONS)';
+	}
+
+	function runConnectionTest() {
+		if (connectionTestPromise) return connectionTestPromise;
+		loadSettingsOnce();
+		const testId = ++connectionTestSequence;
+		connectionTestState = { id: testId, active: true, success: null };
+		const promise = (async () => {
+			const results = await Promise.allSettled(settings.devices.map((device) => {
+				const adapter = adapters.get(device.id);
+				return adapter.connect({ host: device.host, port: device.port });
+			}));
+			const detectedModels = new Map(results.flatMap((result, index) => {
+				const device = settings.devices[index];
+				return result.status === 'fulfilled' && result.value.detectedModel && getDeviceType(device.type)?.category === 'camera'
+					? [[device.id, result.value.detectedModel]]
+					: [];
+			}));
+			if (detectedModels.size) {
+				saveSettings({
+					...settings,
+					devices: settings.devices.map((device) => detectedModels.has(device.id)
+						? { ...device, model: detectedModels.get(device.id) }
+						: device)
+				});
+			}
+			await syncCameraTallies();
+			const devices = results.map((result, index) => ({
+				id: settings.devices[index].id,
+				name: settings.devices[index].name,
+				ok: result.status === 'fulfilled',
+				message: result.status === 'fulfilled' ? result.value.message : result.reason.message
+			}));
+			startConnectionMonitor();
+			return { ok: devices.every((device) => device.ok), devices, settings: getSettings(), status: getStatusSnapshot() };
+		})();
+		const trackedPromise = promise.then((result) => {
+			connectionTestState = { id: testId, active: false, success: result.ok };
+			return result;
+		}, (error) => {
+			connectionTestState = { id: testId, active: false, success: false };
+			throw error;
+		});
+		const wrappedPromise = trackedPromise.finally(() => {
+			if (connectionTestPromise === wrappedPromise) connectionTestPromise = null;
+		});
+		connectionTestPromise = wrappedPromise;
+		return wrappedPromise;
+	}
+
+	function getStatusSnapshot() {
+		loadSettingsOnce();
+		const now = Date.now();
+		for (const [ruleId, activity] of ruleActivity) {
+			if (activity.pulseUntil && activity.pulseUntil <= now) ruleActivity.delete(ruleId);
+		}
+		return {
+			automationEnabled: settings.automationEnabled,
+			devices: settings.devices.map((device) => {
+				const { username, password, ...publicDevice } = device;
+				return { ...adapters.get(device.id).getStatus(), ...publicDevice };
+			}),
+			connectionTest: { ...connectionTestState },
+			ruleActivity: Object.fromEntries(ruleActivity),
+			tcpServer: tcpServer.getStatus(),
+			mode: 'setup'
+		};
 	}
 
 	function saveSettings(input = {}) {
@@ -459,23 +586,7 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		setMicrophoneStatus,
 		controlCamera,
 		setAtemProgramInput,
-		getStatus() {
-			loadSettingsOnce();
-			const now = Date.now();
-			for (const [ruleId, activity] of ruleActivity) {
-				if (activity.pulseUntil && activity.pulseUntil <= now) ruleActivity.delete(ruleId);
-			}
-			return {
-				automationEnabled: settings.automationEnabled,
-				devices: settings.devices.map((device) => {
-					const { username, password, ...publicDevice } = device;
-					return { ...adapters.get(device.id).getStatus(), ...publicDevice };
-				}),
-				ruleActivity: Object.fromEntries(ruleActivity),
-				tcpServer: tcpServer.getStatus(),
-				mode: 'setup'
-			};
-		},
+		getStatus: getStatusSnapshot,
 		async connect() {
 			loadSettingsOnce();
 			if (tcpServer.getStatus().state !== 'listening') {
@@ -490,34 +601,11 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 					console.error('TCP-Steuerendpoint konnte nicht gestartet werden:', error.message);
 				}
 			}
-			const results = await Promise.allSettled(settings.devices.map((device) => {
-				const adapter = adapters.get(device.id);
-				return adapter.connect({ host: device.host, port: device.port });
-			}));
-			const detectedModels = new Map(results.flatMap((result, index) => {
-				const device = settings.devices[index];
-				return result.status === 'fulfilled' && result.value.detectedModel && getDeviceType(device.type)?.category === 'camera'
-					? [[device.id, result.value.detectedModel]]
-					: [];
-			}));
-			if (detectedModels.size) {
-				saveSettings({
-					...settings,
-					devices: settings.devices.map((device) => detectedModels.has(device.id)
-						? { ...device, model: detectedModels.get(device.id) }
-						: device)
-				});
-			}
-			await syncCameraTallies();
-			const devices = results.map((result, index) => ({
-				id: settings.devices[index].id,
-				name: settings.devices[index].name,
-				ok: result.status === 'fulfilled',
-				message: result.status === 'fulfilled' ? result.value.message : result.reason.message
-			}));
-			return { ok: devices.every((device) => device.ok), devices, settings: getSettings(), status: this.getStatus() };
+			return runConnectionTest();
 		},
 		async disconnect() {
+			clearInterval(connectionMonitor);
+			connectionMonitor = null;
 			clearPendingSpeaker();
 			currentAppliedTargetKey = null;
 			latestExecutionId += 1;

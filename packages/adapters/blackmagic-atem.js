@@ -1,4 +1,4 @@
-const { Atem } = require('atem-connection');
+const { Atem, AtemConnectionStatus } = require('atem-connection');
 
 class BlackmagicAtemAdapter {
   constructor(name = 'Blackmagic ATEM', onProgramInputChange = () => {}) {
@@ -19,6 +19,15 @@ class BlackmagicAtemAdapter {
     return { name: this.name, host: this.host, port: this.port, state: this.state, error: this.error,
       inputCount: this.inputCount, programInput: mixEffect?.programInput ?? null, previewInput: mixEffect?.previewInput ?? null,
       productIdentifier: deviceInfo?.productIdentifier || '' };
+  }
+
+  checkConnection() {
+    const connected = Boolean(this.client && this.state === 'connected' && this.client.status === AtemConnectionStatus.CONNECTED);
+    if (!connected && this.state === 'connected') {
+      this.state = 'disconnected';
+      this.error = 'Die ATEM-Verbindung wurde beendet.';
+    }
+    return connected;
   }
 
   async connect({ host, port = 9910 } = {}) {

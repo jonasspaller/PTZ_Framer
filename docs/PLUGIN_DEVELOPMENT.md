@@ -93,6 +93,8 @@ class ExampleCameraAdapter {
 
 Der Host ruft `updateConfig(config)` synchron nach dem Erstellen und nach dem Speichern von Geräteeinstellungen auf, wenn diese Methode vorhanden ist. Der vollständige Geräteeintrag wird übergeben. Änderungen an Host oder Port trennen einen bestehenden Adapter vor dem Übernehmen der neuen Werte. Die eigentliche Wiederverbindung erfolgt beim nächsten Verbindungstest.
 
+Nach dem ersten Verbindungstest ruft der Host bei konfigurierten Geräten außerdem einmal pro Sekunde `checkConnection()` auf, sofern der Adapter diese Methode implementiert. Sie soll schnell und ohne Nebenwirkungen `true` oder `false` zurückgeben; ein Promise ist ebenfalls zulässig. Fehler können geworfen werden; der Host übernimmt die Meldung in `getStatus().error` und setzt den Zustand auf `error`. Ohne diese optionale Methode bleibt der vom Adapter über `getStatus()` gemeldete Verbindungszustand maßgeblich. Verbindungsabbrüche sollen den Zustand sofort oder spätestens beim nächsten Prüfzyklus auf `disconnected` beziehungsweise `error` setzen.
+
 ## Kategorien und Fähigkeiten
 
 Die Kategorie legt fest, wo ein Gerät in der Oberfläche erscheint. Fähigkeiten verbinden es mit generischen Abläufen der Hauptsoftware. Eine Fähigkeit ist ein Vertrag: Der Adapter muss die zugehörigen Methoden und Statuswerte bereitstellen.
