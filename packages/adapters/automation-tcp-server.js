@@ -63,7 +63,6 @@ class AutomationTcpServer {
 
 	handleClient(socket, token, onCommand) {
 		socket.setEncoding('utf8');
-		socket.setTimeout(30000, () => socket.destroy());
 		this.clients.add(socket);
 		socket.on('close', () => this.clients.delete(socket));
 		socket.on('error', () => this.clients.delete(socket));
