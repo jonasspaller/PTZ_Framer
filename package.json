@@ -46,7 +46,7 @@
         "provider": "github",
         "owner": "jonasspaller",
         "repo": "cam-control",
-        "releaseType": "release"
+        "releaseType": "draft"
       }
     ],
     "files": [

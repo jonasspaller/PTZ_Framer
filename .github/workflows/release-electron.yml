@@ -25,7 +25,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Draft-Release anlegen
+        run: gh release create "${{ github.ref_name }}" --draft --title "${{ github.ref_name }}" --verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+
       - name: Build and publish Windows installer
         run: npm run publish:win
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Release veröffentlichen
+        run: gh release edit "${{ github.ref_name }}" --draft=false
+        env:
+          GH_TOKEN: ${{ github.token }}
