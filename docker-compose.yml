@@ -1,11 +1,11 @@
 services:
-  ptz-mic-control:
+  ptz_framer:
     env_file:
       - .env
     build:
       context: .
-    image: ptz-mic-control:latest
-    container_name: ptz-mic-control
+    image: ptz_framer:latest
+    container_name: ptz_framer
     restart: unless-stopped
     environment:
       PTZ_HOST: 0.0.0.0

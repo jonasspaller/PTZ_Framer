@@ -4,7 +4,7 @@ const { BlackmagicAtemAdapter } = require('../adapters/blackmagic-atem');
 
 const pluginDefinitions = [
 	{
-		id: 'org.ptz-mic-control.panasonic-ptz',
+		id: 'org.jonasspaller.ptz_framer.panasonic-ptz',
 		apiVersion: 1,
 		name: 'Panasonic PTZ',
 		version: '1.0.0',
@@ -21,7 +21,7 @@ const pluginDefinitions = [
 		createAdapter: (device) => new PanasonicCameraAdapter(device.name, device.model)
 	},
 	{
-		id: 'org.ptz-mic-control.shure-mxcw',
+		id: 'org.jonasspaller.ptz_framer.shure-mxcw',
 		apiVersion: 1,
 		name: 'Shure MXCW',
 		version: '1.0.0',
@@ -33,7 +33,7 @@ const pluginDefinitions = [
 		createAdapter: (device, context) => new ShureMxcwAdapter(device.name, context.nextActivationSequence)
 	},
 	{
-		id: 'org.ptz-mic-control.blackmagic-atem',
+		id: 'org.jonasspaller.ptz_framer.blackmagic-atem',
 		apiVersion: 1,
 		name: 'Blackmagic ATEM',
 		version: '1.0.0',

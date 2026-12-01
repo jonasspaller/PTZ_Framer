@@ -1,6 +1,7 @@
 {
-  "name": "ptz-mic-control",
+  "name": "ptz_framer",
   "author": "Jonas Spaller",
+  "homepage": "https://github.com/jonasspaller/PTZ_Framer",
   "version": "0.2.2",
   "private": true,
   "description": "Automatic PTZ cam preset calling and video switching based on conference microphones",
@@ -36,7 +37,7 @@
     "wait-on": "9.5.1"
   },
   "build": {
-    "appId": "de.camcontrol.ptz-mic-control",
+    "appId": "de.jonasspaller.ptz_framer",
     "productName": "PTZ_Framer",
     "directories": {
       "output": "release"
@@ -45,7 +46,7 @@
       {
         "provider": "github",
         "owner": "jonasspaller",
-        "repo": "cam-control",
+        "repo": "PTZ_Framer",
         "releaseType": "draft"
       }
     ],

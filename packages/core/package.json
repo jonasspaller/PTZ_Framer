@@ -1,5 +1,5 @@
 {
-  "name": "@ptz-mic-control/core",
+  "name": "@ptz_framer/core",
   "version": "0.1.0",
   "private": true,
   "main": "device-service.js"

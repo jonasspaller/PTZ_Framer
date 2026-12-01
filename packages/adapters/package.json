@@ -1,5 +1,5 @@
 {
-  "name": "@ptz-mic-control/adapters",
+  "name": "@ptz_framer/adapters",
   "version": "0.1.0",
   "private": true,
   "main": "index.js"

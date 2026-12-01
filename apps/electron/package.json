@@ -1,5 +1,5 @@
 {
-  "name": "@ptz-mic-control/electron",
+  "name": "@ptz_framer/electron",
   "version": "0.1.0",
   "private": true,
   "main": "main.js"
