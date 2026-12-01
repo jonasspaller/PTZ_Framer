@@ -54,6 +54,7 @@ class PanasonicCameraAdapter {
 		this.tallyQueue = Promise.resolve();
 		this.tallyState = null;
 		this.tallyControlEnabled = false;
+		this.lastRecalledPreset = null;
 	}
 
 	getStatus() {
@@ -68,6 +69,7 @@ class PanasonicCameraAdapter {
 		this.tallyControlEnabled = false;
 		if (!this.host) {
 			this.state = 'disconnected';
+			this.lastRecalledPreset = null;
 			return Promise.reject(new Error('IP-Adresse fehlt.'));
 		}
 
@@ -102,6 +104,7 @@ class PanasonicCameraAdapter {
 				clearTimeout(timeout);
 				this.state = 'error';
 				this.error = error.message;
+				this.lastRecalledPreset = null;
 				reject(new Error(`${this.host}:${this.port} – ${error.message}`));
 			});
 		});
@@ -110,6 +113,7 @@ class PanasonicCameraAdapter {
 	checkConnection() {
 		if (!this.host) {
 			this.state = 'disconnected';
+			this.lastRecalledPreset = null;
 			return Promise.resolve(false);
 		}
 		return new Promise((resolve) => {
@@ -124,6 +128,7 @@ class PanasonicCameraAdapter {
 				} else {
 					this.state = 'error';
 					this.error = error || 'Kamera ist nicht erreichbar.';
+					this.lastRecalledPreset = null;
 				}
 				socket.destroy();
 				resolve(reachable);
@@ -194,8 +199,12 @@ class PanasonicCameraAdapter {
 
 	async recallPreset(preset) {
 		const value = this.validatePreset(preset);
+		if (this.lastRecalledPreset === value) {
+			return { message: `${this.name}: Preset ${value} ist bereits aktiv.`, skipped: true };
+		}
 		const cameraIndex = String(value - 1).padStart(2, '0');
 		await this.sendCgi('aw_ptz', `#R${cameraIndex}`, new RegExp(`^s${cameraIndex}$`, 'i'));
+		this.lastRecalledPreset = value;
 		return { message: `${this.name}: Preset ${value} wird abgerufen.` };
 	}
 
@@ -238,6 +247,7 @@ class PanasonicCameraAdapter {
 			return { message: `${this.name}: Autofokus ausgeschaltet.` };
 		}
 		if (action === 'stopAll') {
+			this.lastRecalledPreset = null;
 			const results = await Promise.allSettled(['#P50', '#T50', '#Z50', '#F50'].map((command) => this.sendCgi('aw_ptz', command)));
 			const failures = results.filter((result) => result.status === 'rejected');
 			if (failures.length) throw failures[0].reason;
@@ -245,12 +255,14 @@ class PanasonicCameraAdapter {
 		}
 		const command = ptzCommands[action];
 		if (!command) throw new Error('Unbekannter Kamerabefehl.');
+		this.lastRecalledPreset = null;
 		await this.sendCgi('aw_ptz', command);
 		return { message: `${this.name}: Steuerbefehl gesendet.` };
 	}
 
 	disconnect() {
 		this.state = 'disconnected';
+		this.lastRecalledPreset = null;
 	}
 }
 

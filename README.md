@@ -42,6 +42,10 @@ The video switcher delay allows you to configure the time the video-switcher wai
 
 If you want you can let the cameras show their tally light. This is only possible when a video-switch is configured, because calling the tally is based in it's program output.
 
+### Overview cam
+
+If you use one camera for an overview you can configure PTZ_Framer to switch bac to this camera when no microphone is active.
+
 ### Automatic rule definition
 
 If you only use one camera and one microphone system you can auto-assign rules. You just define how many mics you have and the software create rules like "Microphone 1 calls cam-preset 1", "microphone 2 calls cam-preset 2", and so on.

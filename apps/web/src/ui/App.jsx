@@ -242,7 +242,7 @@ function App() {
 
 	return <div className="app-shell">
 		<aside className="sidebar">
-			<div className="brand"><div className="brand-mark"><span /></div><div><strong>FRAME</strong><small>CAMERA CONTROL</small></div></div>
+			<div className="brand"><div className="brand-mark"><span /></div><div><strong>PTZ_Framer</strong><small>CAMERA CONTROL</small></div></div>
 			<div className="workspace-label">STEUERZENTRALE</div>
 			<nav>{['Übersicht', 'Kameras', 'Videomischer', 'Mikrofone', 'Szenen', 'Plugins', 'Einstellungen'].map((item, index) => <button key={item} className={`nav-item ${activeTab === item ? 'selected' : ''}`} onClick={() => setActiveTab(item)}><span className="nav-icon">{['◫', '◎', '▣', '⌁', '▦', '◈', '⚙'][index]}</span>{item}{item === 'Kameras' && <em>{cameras.length}</em>}</button>)}</nav>
 			<div className="sidebar-bottom">
@@ -269,7 +269,7 @@ function AccessGate({ onSignIn, busy, error }) {
 		onSignIn(username, password);
 	};
 	return <main className="access-gate"><form className="access-card" onSubmit={submit}>
-		<div className="brand-mark"><span /></div><div className="eyebrow">PTZ MIC CONTROL</div><h1>Anmelden</h1><p>Gib die Zugangsdaten für diese Steuerzentrale ein.</p>
+		<div className="brand-mark"><span /></div><div className="eyebrow">PTZ_Framer</div><h1>Anmelden</h1><p>Gib die Zugangsdaten für diese Steuerzentrale ein.</p>
 		<label>Benutzername<input autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} required /></label>
 		<label>Passwort<input autoComplete="current-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
 		{error && <div className="access-error">{error}</div>}

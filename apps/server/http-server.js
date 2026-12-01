@@ -72,7 +72,7 @@ function createHttpServer({ deviceService, host = '127.0.0.1', port = 3000, stat
 
     if (pathname === '/healthz' && request.method === 'GET') return sendJson(response, 200, { ok: true });
     if (pathname.startsWith('/api/') && !authorized(request, auth)) {
-      response.writeHead(401, { 'www-authenticate': 'Basic realm="PTZ Mic Control", charset="UTF-8"', 'cache-control': 'no-store' });
+      response.writeHead(401, { 'www-authenticate': 'Basic realm="PTZ_Framer", charset="UTF-8"', 'cache-control': 'no-store' });
       response.end('Authentication required.');
       return;
     }

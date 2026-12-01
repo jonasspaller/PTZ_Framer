@@ -37,7 +37,7 @@
   },
   "build": {
     "appId": "de.camcontrol.ptz-mic-control",
-    "productName": "PTZ Mic Control",
+    "productName": "PTZ_Framer",
     "directories": {
       "output": "release"
     },

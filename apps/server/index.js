@@ -29,9 +29,9 @@ process.once('SIGINT', () => shutdown('SIGINT').then(() => process.exit(0)));
 process.once('SIGTERM', () => shutdown('SIGTERM').then(() => process.exit(0)));
 
 apiServer.listen().then((address) => {
-  console.log(`PTZ Mic Control listening at ${address.origin}`);
+  console.log(`PTZ_Framer listening at ${address.origin}`);
   deviceService.connect().catch((error) => console.error('Automatic device connection failed:', error));
 }).catch((error) => {
-  console.error('Could not start PTZ Mic Control server:', error);
+  console.error('Could not start PTZ_Framer server:', error);
   process.exitCode = 1;
 });

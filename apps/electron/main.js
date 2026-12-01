@@ -37,7 +37,7 @@ async function checkForUpdates() {
 	try {
 		const result = await autoUpdater.checkForUpdates();
 		if (!result?.isUpdateAvailable) {
-			await showUpdateDialog({ type: 'info', title: 'Keine Updates verfügbar', message: `PTZ Mic Control ist auf dem neuesten Stand (Version ${app.getVersion()}).` });
+			await showUpdateDialog({ type: 'info', title: 'Keine Updates verfügbar', message: `PTZ_Framer ist auf dem neuesten Stand (Version ${app.getVersion()}).` });
 			return;
 		}
 		const { response } = await showUpdateDialog({
@@ -119,7 +119,7 @@ function createWindow() {
 		minWidth: 1080,
 		minHeight: 700,
 		backgroundColor: '#111820',
-		title: 'PTZ Mic Control',
+		title: 'PTZ_Framer',
 		webPreferences: {
 			preload: path.join(__dirname, 'preload.js'),
 			contextIsolation: true,
