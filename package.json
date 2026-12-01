@@ -2,7 +2,7 @@
 	"name": "ptz_framer",
 	"author": "Jonas Spaller <ptzframer@josp.io>",
 	"homepage": "https://github.com/jonasspaller/PTZ_Framer",
-	"version": "0.2.2",
+	"version": "0.2.3-rc1",
 	"private": true,
 	"description": "Automatic PTZ cam preset calling and video switching based on conference microphones",
 	"main": "apps/electron/main.js",
