@@ -1,7 +1,7 @@
 {
   "name": "ptz-mic-control",
   "author": "Jonas Spaller",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Automatic PTZ cam preset calling and video switching based on conference microphones",
   "main": "apps/electron/main.js",
