@@ -33,6 +33,106 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		return Number.isInteger(value) && value > 0 && value <= 65535 ? value : fallback;
 	}
 
+	function normalizeFieldValue(field, rawValue) {
+		if (field.key === 'inputCount') {
+			const parsed = Number(rawValue ?? field.defaultValue ?? 4);
+			if (Array.isArray(field.options) && field.options.length) {
+				const match = field.options.find((option) => Number(option.value) === parsed);
+				return match ? Number(match.value) : Number(field.options[0].value);
+			}
+			return Number.isInteger(parsed) && parsed >= 1 && parsed <= 32 ? parsed : 4;
+		}
+		return String(rawValue ?? field.defaultValue ?? '').slice(0, field.type === 'password' ? 256 : 128);
+	}
+
+	function buildManagedConferencingChildren(systemDevice, conferencing) {
+		const children = [];
+		const usesMixer = systemDevice.cameras.length > 1;
+		const mixerId = `${systemDevice.id}-mixer`;
+		if (usesMixer && conferencing.mixerType) {
+			const mixerType = getDeviceType(conferencing.mixerType);
+			if (mixerType) {
+				children.push({
+					id: mixerId,
+					parentDeviceId: systemDevice.id,
+					type: conferencing.mixerType,
+					pluginId: mixerType.pluginId,
+					category: mixerType.category,
+					typeLabel: mixerType.label,
+					pluginName: getPlugin(mixerType.pluginId)?.name || mixerType.label,
+					name: `${systemDevice.name} Mischer`.slice(0, 80),
+					host: systemDevice.host,
+					port: systemDevice.port,
+					username: systemDevice.username,
+					password: systemDevice.password,
+					tlsMode: systemDevice.tlsMode,
+					sourceMode: systemDevice.sourceMode,
+					inputCount: systemDevice.inputCount
+				});
+			}
+		}
+		const cameraType = getDeviceType(conferencing.cameraType);
+		if (cameraType) {
+			for (const cam of systemDevice.cameras) {
+				children.push({
+					id: cam.id,
+					parentDeviceId: systemDevice.id,
+					type: conferencing.cameraType,
+					pluginId: cameraType.pluginId,
+					category: cameraType.category,
+					typeLabel: cameraType.label,
+					pluginName: getPlugin(cameraType.pluginId)?.name || cameraType.label,
+					name: cam.name,
+					host: systemDevice.host,
+					port: systemDevice.port,
+					username: systemDevice.username,
+					password: systemDevice.password,
+					model: systemDevice.model,
+					cameraId: String(cam.cameraId),
+					disableSpeakerTrack: systemDevice.disableSpeakerTrack,
+					tlsMode: systemDevice.tlsMode,
+					switcherId: usesMixer ? mixerId : '',
+					inputNumber: usesMixer ? cam.inputNumber : null
+				});
+			}
+		}
+		return children;
+	}
+
+	function normalizeConferencingDevice(baseDevice, rawDevice, conferencing) {
+		const maxCameras = conferencing.maxCameras || 6;
+		const defaultCount = conferencing.defaultCameraCount || 1;
+		const maxInputs = conferencing.maxInputs || 8;
+		const rawCameras = Array.isArray(rawDevice.cameras) && rawDevice.cameras.length
+			? rawDevice.cameras.slice(0, maxCameras)
+			: Array.from({ length: defaultCount }, (_, index) => ({
+				id: `${baseDevice.id}-cam-${index + 1}`,
+				name: `Cam ${index + 1}`,
+				cameraId: index + 1,
+				inputNumber: index + 1
+			}));
+
+		const seenCameraIds = new Set();
+		const cameras = rawCameras.map((cam, index) => {
+			let camId = String(cam?.id || `${baseDevice.id}-cam-${index + 1}`).slice(0, 80);
+			if (seenCameraIds.has(camId)) camId = `${baseDevice.id}-cam-${index + 1}-${randomUUID().slice(0, 8)}`;
+			seenCameraIds.add(camId);
+			const rawCameraNum = Number(cam?.cameraId ?? index + 1);
+			const rawInputNum = Number(cam?.inputNumber ?? index + 1);
+			return {
+				id: camId,
+				name: String(cam?.name || `Cam ${index + 1}`).trim().slice(0, 80) || `Cam ${index + 1}`,
+				cameraId: Number.isInteger(rawCameraNum) && rawCameraNum >= 1 && rawCameraNum <= 16 ? rawCameraNum : index + 1,
+				inputNumber: Number.isInteger(rawInputNum) && rawInputNum >= 1 && rawInputNum <= maxInputs ? rawInputNum : Math.min(maxInputs, index + 1)
+			};
+		});
+
+		const highestInput = Math.max(2, ...cameras.map((cam) => cam.inputNumber));
+		const requestedInputCount = Number(rawDevice.inputCount ?? highestInput);
+		const inputCount = Math.min(maxInputs, Math.max(highestInput, Number.isInteger(requestedInputCount) ? requestedInputCount : highestInput));
+		return { ...baseDevice, inputCount, cameras };
+	}
+
 	function normalizeSettings(input = {}) {
 		let devices = input.devices;
 		// Migrate settings written by versions that stored two cameras and one MXCW separately.
@@ -60,11 +160,12 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		const normalizedDevices = devices.slice(0, 100).flatMap((device, index) => {
 			const typeDefinition = getDeviceType(device?.type);
 			if (!device || !typeDefinition || !installedPluginSet.has(typeDefinition.pluginId)) return [];
+			if (device.parentDeviceId) return [];
 			let id = String(device.id || `${device.type}-${index + 1}`).slice(0, 80);
 			if (seenIds.has(id)) id = `${id.slice(0, 40)}-${randomUUID()}`;
 			seenIds.add(id);
 			const typeName = typeDefinition.label;
-			return [{
+			const baseDevice = {
 				id,
 				type: device.type,
 				pluginId: typeDefinition.pluginId,
@@ -75,15 +176,20 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 				host: String(device.host || '').trim().slice(0, 255),
 				port: validPort(device.port, typeDefinition.defaultPort),
 				...Object.fromEntries((typeDefinition.settingsFields || []).map((field) => [field.key,
-					field.key === 'inputCount'
-						? (Number(device[field.key]) === 8 ? 8 : 4)
-						: String(device[field.key] ?? field.defaultValue ?? '').slice(0, field.type === 'password' ? 256 : 128)
+				normalizeFieldValue(field, device[field.key])
 				])),
 				...(typeDefinition.category === 'camera' ? {
 					switcherId: String(device.switcherId || ''),
 					inputNumber: Number(device.inputNumber) || null
 				} : {}),
-			}];
+			};
+			if (typeDefinition.category === 'video-conferencing' && typeDefinition.conferencing) {
+				const systemDevice = normalizeConferencingDevice(baseDevice, device, typeDefinition.conferencing);
+				const children = buildManagedConferencingChildren(systemDevice, typeDefinition.conferencing);
+				for (const child of children) seenIds.add(child.id);
+				return [systemDevice, ...children];
+			}
+			return [baseDevice];
 		});
 		const legacyOverview = input.overview || {};
 		for (const camera of normalizedDevices.filter((device) => getDeviceType(device.type)?.category === 'camera')) {
@@ -152,7 +258,7 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		return createPluginAdapter(device, {
 			nextActivationSequence: () => ++activationSequence,
 			onProgramInputChange: () => {
-			syncCameraTallies().catch((error) => console.error('Kamera-Tally konnte nicht aktualisiert werden:', error.message));
+				syncCameraTallies().catch((error) => console.error('Kamera-Tally konnte nicht aktualisiert werden:', error.message));
 			}
 		});
 	}
@@ -448,7 +554,8 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 			}));
 			const detectedModels = new Map(results.flatMap((result, index) => {
 				const device = settings.devices[index];
-				return result.status === 'fulfilled' && result.value.detectedModel && getDeviceType(device.type)?.category === 'camera'
+				const category = getDeviceType(device.type)?.category;
+				return result.status === 'fulfilled' && result.value.detectedModel && (category === 'camera' || category === 'video-conferencing')
 					? [[device.id, result.value.detectedModel]]
 					: [];
 			}));
@@ -568,11 +675,48 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		return adapter.control(action);
 	}
 
+	// Builds a connection config for plugin actions from unsaved form values, falling back to the saved device.
+	function resolveDiscoveryDevice(input) {
+		loadSettingsOnce();
+		if (!input || typeof input !== 'object') throw new Error('Gerätedaten fehlen.');
+		const saved = settings.devices.find((device) => device.id === String(input.id || ''));
+		const type = String(input.type || saved?.type || '');
+		const typeDefinition = getDeviceType(type);
+		if (!typeDefinition || !settings.installedPlugins.includes(typeDefinition.pluginId)) throw new Error(`Nicht unterstützter Gerätetyp: ${type || 'unbekannt'}`);
+		if (!typeDefinition.capabilities.includes('conferencing.camera-discovery')) throw new Error('Dieses Gerät unterstützt keine Kameraerkennung.');
+		const host = String(input.host ?? saved?.host ?? '').trim().slice(0, 255);
+		if (!host) throw new Error('IP-Adresse oder Hostname fehlt.');
+		// Only reuse stored credentials for the host they were saved for.
+		const base = saved && saved.host === host ? saved : {};
+		const merged = { ...base, ...input };
+		const config = {
+			host,
+			port: validPort(merged.port, typeDefinition.defaultPort),
+			...Object.fromEntries((typeDefinition.settingsFields || []).map((field) => [field.key, normalizeFieldValue(field, merged[field.key])]))
+		};
+		const plugin = getPlugin(typeDefinition.pluginId);
+		return { config, actions: plugin?.actions || {} };
+	}
+
+	async function discoverCameras(input) {
+		const { config, actions } = resolveDiscoveryDevice(input);
+		if (typeof actions.discoverCameras !== 'function') throw new Error('Dieses Gerät unterstützt keine Kameraerkennung.');
+		return actions.discoverCameras(config);
+	}
+
+	async function identifyCamera(input, cameraId) {
+		const { config, actions } = resolveDiscoveryDevice(input);
+		if (typeof actions.identifyCamera !== 'function') throw new Error('Dieses Gerät unterstützt keinen Kameratest.');
+		const id = Number(cameraId);
+		if (!Number.isSafeInteger(id) || id < 1 || id > 16) throw new Error('Ungültige Kamera-ID.');
+		return actions.identifyCamera(config, id);
+	}
+
 	function setAtemProgramInput(switcherId, inputNumber) {
 		loadSettingsOnce();
 		const switcher = settings.devices.find((device) => device.id === switcherId
 			&& getDeviceType(device.type)?.capabilities.includes('mixer.program-input'));
-		if (!switcher) throw new Error('Der ausgewählte ATEM-Mischer wurde nicht gefunden.');
+		if (!switcher) throw new Error('Der ausgewählte Videomischer wurde nicht gefunden.');
 		return adapters.get(switcher.id).changeProgramInput(inputNumber);
 	}
 
@@ -586,6 +730,8 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		setMicrophoneStatus,
 		controlCamera,
 		setAtemProgramInput,
+		discoverCameras,
+		identifyCamera,
 		getStatus: getStatusSnapshot,
 		async connect() {
 			loadSettingsOnce();

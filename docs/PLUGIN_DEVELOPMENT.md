@@ -108,6 +108,7 @@ Die Kategorie legt fest, wo ein Gerät in der Oberfläche erscheint. Fähigkeite
 | `microphone-system` | `microphone.active-speakers` | Adapter muss `speaker-change`-Ereignisse ausgeben und `getStatus().activeSpeakers` bereitstellen. Jedes aktive Mikrofon enthält mindestens `seatNumber`, `name` und `activatedAt`. Außerdem ruft die Mikrofonseite derzeit `setSpeakerStatus(seatNumber, active)` zum Deaktivieren auf. |
 | `video-mixer` | `mixer.program-input` | `changeProgramInput(inputNumber)` sowie `getStatus().programInput`. Die Kamera-Zuordnung verwendet `switcherId` und `inputNumber`. |
 | `video-mixer` | `mixer.preview-input` | `getStatus().previewInput`; die Oberfläche markiert damit den Preview-Eingang. |
+| `video-conferencing` | `conferencing.camera-discovery` | Plugin-Funktionen `actions.discoverCameras(config)` → `{ productId, cameras: [{ cameraId, connected, model, serialNumber, inputNumber, … }] }` und `actions.identifyCamera(config, cameraId)`. `config` enthält `host`, `port` und die normalisierten `settingsFields`, auch aus noch nicht gespeicherten Formularwerten. Die Einstellungsseite zeigt damit „Kameras vom Codec einlesen“ und „Testen“. |
 
 ### Ereignisvertrag für Mikrofone
 

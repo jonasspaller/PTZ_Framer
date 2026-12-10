@@ -81,7 +81,7 @@ export default function RulesPage({ settings, plugins, status, saveRules, busy, 
 
 					<h1>Szenenregeln</h1>
 
-					<p>Die jüngste aktive Sprechstelle bestimmt das Preset. Die Kamera wählt zugleich ihren zugeordneten ATEM-Eingang. Beim Ausschalten wird zur vorherigen aktiven Sprechstelle zurückgekehrt.</p>
+					<p>Die jüngste aktive Sprechstelle bestimmt das Preset. Die Kamera wählt zugleich ihren zugeordneten Mischer-Eingang. Beim Ausschalten wird zur vorherigen aktiven Sprechstelle zurückgekehrt.</p>
 				</div>
 
 				<div className="welcome-actions">
@@ -103,7 +103,7 @@ export default function RulesPage({ settings, plugins, status, saveRules, busy, 
 
 			<section className="automation-note">
 				<b>Kamerazugang</b>
-				<span>Für Kameras mit aktivierter Anmeldung müssen Benutzername und Passwort in den Geräteeinstellungen hinterlegt sein. Panasonic PTZ-Presets 1 bis 100 werden beim Aktivieren der Regel abgerufen.</span>
+				<span>Für Kameras mit aktivierter Anmeldung müssen Benutzername und Passwort in den Geräteeinstellungen hinterlegt sein. Beim Aktivieren der Regel wird das gewählte Kamera-Preset abgerufen.</span>
 			</section>
 
 			{draftRules.length ? (
@@ -124,7 +124,7 @@ export default function RulesPage({ settings, plugins, status, saveRules, busy, 
 								</div>
 								<label>Mikrofonsystem<select value={rule.microphoneSystemId} onChange={(event) => update(rule.id, 'microphoneSystemId', event.target.value)}>{microphones.map((device) => <option key={device.id} value={device.id}>{device.pluginName || device.typeLabel}: {device.name}</option>)}</select></label>
 								<label>Sprechstelle Nr.<input type="number" min="1" value={rule.seatNumber} onChange={(event) => update(rule.id, 'seatNumber', event.target.value)} /></label>
-								<label>Kamera<select value={rule.cameraId} onChange={(event) => update(rule.id, 'cameraId', event.target.value)}>{cameras.map((device) => <option key={device.id} value={device.id}>{device.pluginName || device.typeLabel}: {device.name}{device.switcherId ? ` · ATEM ${device.inputNumber}` : ''}</option>)}</select></label>
+								<label>Kamera<select value={rule.cameraId} onChange={(event) => update(rule.id, 'cameraId', event.target.value)}>{cameras.map((device) => <option key={device.id} value={device.id}>{device.pluginName || device.typeLabel}: {device.name}{device.switcherId ? ` · Eingang ${device.inputNumber}` : ''}</option>)}</select></label>
 								<label>Preset abrufen<input type="number" min="1" max="100" value={rule.preset} onChange={(event) => update(rule.id, 'preset', event.target.value)} /></label>
 								<label className="rule-enabled"><span>Status</span><span className="rule-enabled-choice"><input type="checkbox" checked={rule.enabled} disabled={busy} onChange={(event) => update(rule.id, 'enabled', event.target.checked)} /> Aktiv</span></label>
 								<button className="remove-device rule-remove" disabled={busy} onClick={() => setDraftRules((current) => current.filter((item) => item.id !== rule.id))}>Entfernen</button>

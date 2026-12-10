@@ -28,13 +28,14 @@ export default function VideoMixerPage({ switchers, statusFor }) {
 	};
 
 	return <div className="page-wrap">
-		<section className="welcome-row"><div><div className="eyebrow">BLACKMAGIC DESIGN · PROGRAM / PREVIEW</div><h1>Videomischer</h1><p>Wähle den Program-Eingang. Die Umrandung zeigt den aktuellen Program- und Preview-Status des ATEM.</p></div></section>
+		<section className="welcome-row"><div><div className="eyebrow">PROGRAM / PREVIEW</div><h1>Videomischer</h1><p>Wähle den Program-Eingang. Die Umrandung zeigt den aktuellen Program- und Preview-Status des Videomischers.</p></div></section>
 		{switchers.length ? <section className="atem-mixer-list">{switchers.map((switcher) => {
 			const mixerStatus = statusFor(switcher);
-			const inputCount = switcher.inputCount === 8 ? 8 : 4;
+			const parsedInputCount = Number(switcher.inputCount);
+			const inputCount = Number.isInteger(parsedInputCount) && parsedInputCount >= 1 && parsedInputCount <= 32 ? parsedInputCount : 4;
 			const available = mixerStatus.state === 'connected';
 			return <article className="atem-mixer-card" key={switcher.id}>
-				<div className="atem-mixer-head"><div><div className="eyebrow">{mixerStatus.productIdentifier || 'BLACKMAGIC ATEM'} · {switcher.host || 'IP NICHT KONFIGURIERT'}</div><h2>{switcher.name}</h2></div><MixerStatusPill state={mixerStatus.state} /></div>
+				<div className="atem-mixer-head"><div><div className="eyebrow">{mixerStatus.productIdentifier || switcher.typeLabel || 'VIDEOMISCHER'} · {switcher.host || 'IP NICHT KONFIGURIERT'}</div><h2>{switcher.name}</h2></div><MixerStatusPill state={mixerStatus.state} /></div>
 				<div className="atem-input-legend"><span><i className="legend-program" /> Program / On Air</span><span><i className="legend-preview" /> Preview</span><small>{inputCount} konfigurierte Eingänge</small></div>
 				<div className={`atem-input-grid inputs-${inputCount}`}>{Array.from({ length: inputCount }, (_, index) => {
 					const inputNumber = index + 1;
@@ -47,8 +48,8 @@ export default function VideoMixerPage({ switchers, statusFor }) {
 					</button>;
 				})}</div>
 				{notices[switcher.id] && <div className="atem-mixer-notice">{notices[switcher.id]}</div>}
-				{!available && <p className="atem-disconnected-hint">Verbinde den ATEM über die Geräteeinstellungen, um Eingänge umzuschalten.</p>}
+				{!available && <p className="atem-disconnected-hint">Verbinde den Videomischer über die Geräteeinstellungen, um Eingänge umzuschalten.</p>}
 			</article>;
-		})}</section> : <section className="empty-list"><b>Noch kein ATEM-Mischer eingerichtet</b></section>}
+		})}</section> : <section className="empty-list"><b>Noch kein Videomischer eingerichtet</b></section>}
 	</div>;
 }

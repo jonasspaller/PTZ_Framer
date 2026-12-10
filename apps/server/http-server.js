@@ -122,6 +122,12 @@ function createHttpServer({ deviceService, host = '127.0.0.1', port = 3000, stat
         } else if (request.method === 'POST' && resource === 'cameras' && action === 'control' && segments.length === 3) {
           const body = await readJson(request);
           result = await deviceService.controlCamera(id, body.action, body.value);
+        } else if (request.method === 'POST' && resource === 'devices' && id === 'discover-cameras' && segments.length === 2) {
+          const body = await readJson(request);
+          result = await deviceService.discoverCameras(body.device);
+        } else if (request.method === 'POST' && resource === 'devices' && id === 'identify-camera' && segments.length === 2) {
+          const body = await readJson(request);
+          result = await deviceService.identifyCamera(body.device, body.cameraId);
         } else if (request.method === 'POST' && resource === 'atem' && action === 'program' && segments.length === 3) {
           const body = await readJson(request);
           result = await deviceService.setAtemProgramInput(id, body.inputNumber);

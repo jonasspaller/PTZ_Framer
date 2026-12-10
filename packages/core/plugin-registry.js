@@ -1,6 +1,10 @@
 const { PanasonicCameraAdapter } = require('../adapters/panasonic-camera');
 const { ShureMxcwAdapter } = require('../adapters/shure-mxcw');
 const { BlackmagicAtemAdapter } = require('../adapters/blackmagic-atem');
+const { CiscoCameraAdapter } = require('../adapters/cisco/cisco-camera');
+const { CiscoMixerAdapter } = require('../adapters/cisco/cisco-mixer');
+const { CiscoSystemAdapter } = require('../adapters/cisco/cisco-system');
+const { discoverCiscoCameras, identifyCiscoCamera } = require('../adapters/cisco/cisco-discovery');
 
 const pluginDefinitions = [
 	{
@@ -44,6 +48,172 @@ const pluginDefinitions = [
 			settingsFields: [{ key: 'inputCount', label: 'Program-Eingänge', type: 'select', options: [{ value: 4, label: '4 Eingänge' }, { value: 8, label: '8 Eingänge' }] }]
 		}],
 		createAdapter: (device, context) => new BlackmagicAtemAdapter(device.name, context.onProgramInputChange)
+	},
+	{
+		id: 'org.jonasspaller.ptz_framer.cisco-roomos',
+		apiVersion: 1,
+		name: 'Cisco RoomOS',
+		version: '1.0.0',
+		description: 'Steuert Kameras (PTZ, Presets) und Videoeingänge von Cisco-Codecs über die WebSocket-xAPI.',
+		devices: [
+			{
+				type: 'cisco-roomos',
+				label: 'Cisco RoomOS',
+				category: 'video-conferencing',
+				defaultPort: 443,
+				capabilities: ['conferencing.camera-discovery'],
+				conferencing: {
+					maxCameras: 6,
+					defaultCameraCount: 1,
+					maxInputs: 8,
+					cameraType: 'cisco-camera',
+					mixerType: 'cisco-mixer'
+				},
+				settingsFields: [
+					{ key: 'username', label: 'Benutzername', type: 'text', autocomplete: 'username' },
+					{ key: 'password', label: 'Passwort', type: 'password', autocomplete: 'new-password' },
+					{ key: 'model', label: 'Codec-Modell', type: 'text', defaultValue: 'Cisco RoomOS', placeholder: 'z. B. Cisco Codec EQ, Codec Pro', advanced: true },
+					{
+						key: 'sourceMode',
+						label: 'Eingangs-Adressierung',
+						type: 'select',
+						defaultValue: 'ConnectorId',
+						advanced: true,
+						options: [
+							{ value: 'ConnectorId', label: 'ConnectorId (HDMI / SDI Port)' },
+							{ value: 'SourceId', label: 'SourceId (Logische Quelle)' }
+						]
+					},
+					{
+						key: 'disableSpeakerTrack',
+						label: 'SpeakerTrack vor Preset aus',
+						type: 'select',
+						defaultValue: 'true',
+						advanced: true,
+						options: [
+							{ value: 'true', label: 'Ja (empfohlen)' },
+							{ value: 'false', label: 'Nein' }
+						]
+					},
+					{
+						key: 'tlsMode',
+						label: 'TLS / Zertifikat',
+						type: 'select',
+						defaultValue: 'self-signed',
+						advanced: true,
+						options: [
+							{ value: 'self-signed', label: 'HTTPS (Selbstsigniert erlauben)' },
+							{ value: 'strict', label: 'HTTPS (Zertifikat prüfen)' },
+							{ value: 'plain', label: 'HTTP (Unverschlüsselt)' }
+						]
+					}
+				]
+			},
+			{
+				type: 'cisco-camera',
+				label: 'Cisco RoomOS Kamera',
+				category: 'camera',
+				managedOnly: true,
+				defaultPort: 443,
+				capabilities: ['camera.preset.recall', 'camera.preset.save', 'camera.ptz'],
+				settingsFields: [
+					{
+						key: 'cameraId',
+						label: 'Kamera-ID am Codec',
+						type: 'select',
+						defaultValue: '1',
+						options: [
+							{ value: '1', label: 'Kamera 1' },
+							{ value: '2', label: 'Kamera 2' },
+							{ value: '3', label: 'Kamera 3' },
+							{ value: '4', label: 'Kamera 4' },
+							{ value: '5', label: 'Kamera 5' },
+							{ value: '6', label: 'Kamera 6' }
+						]
+					},
+					{ key: 'model', label: 'Codec-Modell', type: 'text', defaultValue: 'Cisco RoomOS', placeholder: 'z. B. Cisco Codec EQ, Codec Pro' },
+					{ key: 'username', label: 'Benutzername', type: 'text', autocomplete: 'username' },
+					{ key: 'password', label: 'Passwort', type: 'password', autocomplete: 'new-password' },
+					{
+						key: 'disableSpeakerTrack',
+						label: 'SpeakerTrack vor Preset aus',
+						type: 'select',
+						defaultValue: 'true',
+						options: [
+							{ value: 'true', label: 'Ja (empfohlen)' },
+							{ value: 'false', label: 'Nein' }
+						]
+					},
+					{
+						key: 'tlsMode',
+						label: 'TLS / Zertifikat',
+						type: 'select',
+						defaultValue: 'self-signed',
+						options: [
+							{ value: 'self-signed', label: 'HTTPS (Selbstsigniert erlauben)' },
+							{ value: 'strict', label: 'HTTPS (Zertifikat prüfen)' },
+							{ value: 'plain', label: 'HTTP (Unverschlüsselt)' }
+						]
+					}
+				]
+			},
+			{
+				type: 'cisco-mixer',
+				label: 'Cisco RoomOS Videomischer',
+				category: 'video-mixer',
+				managedOnly: true,
+				defaultPort: 443,
+				capabilities: ['mixer.program-input'],
+				settingsFields: [
+					{
+						key: 'inputCount',
+						label: 'Video-Eingänge',
+						type: 'select',
+						defaultValue: 2,
+						options: [
+							{ value: 2, label: '2 Eingänge' },
+							{ value: 3, label: '3 Eingänge' },
+							{ value: 4, label: '4 Eingänge' },
+							{ value: 5, label: '5 Eingänge' },
+							{ value: 6, label: '6 Eingänge' },
+							{ value: 8, label: '8 Eingänge' }
+						]
+					},
+					{
+						key: 'sourceMode',
+						label: 'Eingangs-Adressierung',
+						type: 'select',
+						defaultValue: 'ConnectorId',
+						options: [
+							{ value: 'ConnectorId', label: 'ConnectorId (HDMI / SDI Port)' },
+							{ value: 'SourceId', label: 'SourceId (Logische Quelle)' }
+						]
+					},
+					{ key: 'username', label: 'Benutzername', type: 'text', autocomplete: 'username' },
+					{ key: 'password', label: 'Passwort', type: 'password', autocomplete: 'new-password' },
+					{
+						key: 'tlsMode',
+						label: 'TLS / Zertifikat',
+						type: 'select',
+						defaultValue: 'self-signed',
+						options: [
+							{ value: 'self-signed', label: 'HTTPS (Selbstsigniert erlauben)' },
+							{ value: 'strict', label: 'HTTPS (Zertifikat prüfen)' },
+							{ value: 'plain', label: 'HTTP (Unverschlüsselt)' }
+						]
+					}
+				]
+			}
+		],
+		createAdapter: (device, context) => {
+			if (device.type === 'cisco-roomos') return new CiscoSystemAdapter(device.name, device);
+			if (device.type === 'cisco-mixer') return new CiscoMixerAdapter(device.name, context.onProgramInputChange, device);
+			return new CiscoCameraAdapter(device.name, device);
+		},
+		actions: {
+			discoverCameras: (config) => discoverCiscoCameras(config),
+			identifyCamera: (config, cameraId) => identifyCiscoCamera(config, cameraId)
+		}
 	}
 ];
 
@@ -52,7 +222,7 @@ const deviceTypes = new Map(pluginDefinitions.flatMap((plugin) => plugin.devices
 
 function getPluginCatalog(installedPluginIds = []) {
 	const installed = new Set(installedPluginIds);
-	return pluginDefinitions.map(({ createAdapter, ...plugin }) => ({ ...plugin, installed: installed.has(plugin.id) }));
+	return pluginDefinitions.map(({ createAdapter, actions, ...plugin }) => ({ ...plugin, installed: installed.has(plugin.id) }));
 }
 
 function getPlugin(pluginId) {

@@ -113,11 +113,23 @@ function App() {
 		if (!typeDefinition) return;
 		const camera = typeDefinition.category === 'camera';
 		const switcher = typeDefinition.category === 'video-mixer';
+		const conferencing = typeDefinition.category === 'video-conferencing';
+		const id = makeId();
 		const pluginDefaults = Object.fromEntries((typeDefinition.settingsFields || []).map((field) => [
 			field.key, field.defaultValue ?? field.options?.[0]?.value ?? ''
 		]));
+		const defaultCameraCount = typeDefinition.conferencing?.defaultCameraCount || 1;
+		const conferencingDefaults = conferencing ? {
+			inputCount: Math.max(2, defaultCameraCount),
+			cameras: Array.from({ length: defaultCameraCount }, (_, index) => ({
+				id: `${id}-cam-${index + 1}`,
+				name: `${typeDefinition.label} Cam ${index + 1}`,
+				cameraId: index + 1,
+				inputNumber: index + 1
+			}))
+		} : {};
 		const device = {
-			id: makeId(),
+			id,
 			type,
 			pluginId: plugins.find((plugin) => plugin.devices.some((deviceType) => deviceType.type === type))?.id,
 			category: typeDefinition.category,
@@ -126,8 +138,9 @@ function App() {
 			host: '',
 			port: typeDefinition.defaultPort,
 			...pluginDefaults,
+			...conferencingDefaults,
 			...(camera ? { switcherId: '', inputNumber: null } : {}),
-			...(switcher ? { inputCount: 4 } : {})
+			...(switcher ? { inputCount: pluginDefaults.inputCount ?? 4 } : {})
 		};
 		setSettingsDirty(true);
 		setSettings((current) => ({ ...current, devices: [...current.devices, device] }));
@@ -135,7 +148,10 @@ function App() {
 
 	const removeDevice = (id) => {
 		setSettingsDirty(true);
-		setSettings((current) => ({ ...current, devices: current.devices.filter((item) => item.id !== id) }));
+		setSettings((current) => ({
+			...current,
+			devices: current.devices.filter((item) => item.id !== id && item.parentDeviceId !== id)
+		}));
 	};
 
 	const saveSettings = async () => {

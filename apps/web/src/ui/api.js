@@ -41,6 +41,8 @@ const browserApi = {
   setAtemProgramInput: (switcherId, inputNumber) => request(
     `/api/atem/${encodeURIComponent(switcherId)}/program`, 'POST', { inputNumber }
   ),
+  discoverCameras: (device) => request('/api/devices/discover-cameras', 'POST', { device }),
+  identifyCamera: (device, cameraId) => request('/api/devices/identify-camera', 'POST', { device, cameraId }),
   subscribeStatus: (onStatus) => {
     if (browserCredentials) {
       let closed = false;

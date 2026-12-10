@@ -17,5 +17,7 @@ contextBridge.exposeInMainWorld('ptzControl', {
   }),
   setAtemProgramInput: (switcherId, inputNumber) => ipcRenderer.invoke('api:request', {
     path: `/api/atem/${encodeURIComponent(switcherId)}/program`, method: 'POST', body: { inputNumber }
-  })
+  }),
+  discoverCameras: (device) => ipcRenderer.invoke('api:request', { path: '/api/devices/discover-cameras', method: 'POST', body: { device } }),
+  identifyCamera: (device, cameraId) => ipcRenderer.invoke('api:request', { path: '/api/devices/identify-camera', method: 'POST', body: { device, cameraId } })
 });
