@@ -3,9 +3,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('ptzControl', {
   getStatus: () => ipcRenderer.invoke('api:request', { path: '/api/status' }),
   getSettings: () => ipcRenderer.invoke('api:request', { path: '/api/settings' }),
-  getPlugins: () => ipcRenderer.invoke('api:request', { path: '/api/plugins' }),
-  installPlugin: (pluginId) => ipcRenderer.invoke('api:request', { path: `/api/plugins/${encodeURIComponent(pluginId)}/install`, method: 'POST' }),
-  uninstallPlugin: (pluginId) => ipcRenderer.invoke('api:request', { path: `/api/plugins/${encodeURIComponent(pluginId)}/uninstall`, method: 'POST' }),
+  getConnectors: () => ipcRenderer.invoke('api:request', { path: '/api/connectors' }),
+  installConnector: (connectorId) => ipcRenderer.invoke('api:request', { path: `/api/connectors/${encodeURIComponent(connectorId)}/install`, method: 'POST' }),
+  uninstallConnector: (connectorId) => ipcRenderer.invoke('api:request', { path: `/api/connectors/${encodeURIComponent(connectorId)}/uninstall`, method: 'POST' }),
   saveSettings: (config) => ipcRenderer.invoke('api:request', { path: '/api/settings', method: 'PUT', body: config }),
   setAutomationEnabled: (enabled) => ipcRenderer.invoke('api:request', { path: '/api/automation', method: 'PUT', body: { enabled } }),
   connect: () => ipcRenderer.invoke('api:request', { path: '/api/connect', method: 'POST' }),

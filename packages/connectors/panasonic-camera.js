@@ -40,7 +40,7 @@ function digestAuthorization(challenge, username, password, method, path) {
 	return `Digest ${fields.join(', ')}`;
 }
 
-class PanasonicCameraAdapter {
+class PanasonicCameraConnector {
 	constructor(name, model = 'AW-UE80') {
 		this.name = name;
 		this.model = model || 'Panasonic PTZ';
@@ -266,4 +266,4 @@ class PanasonicCameraAdapter {
 	}
 }
 
-module.exports = { PanasonicCameraAdapter };
+module.exports = { PanasonicCameraConnector };

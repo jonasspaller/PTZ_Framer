@@ -1,5 +1,5 @@
 {
-  "name": "@ptz_framer/adapters",
+  "name": "@ptz_framer/connectors",
   "version": "0.1.0",
   "private": true,
   "main": "index.js"

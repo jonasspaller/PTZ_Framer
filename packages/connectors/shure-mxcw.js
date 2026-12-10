@@ -1,7 +1,7 @@
 const net = require('node:net');
 const { EventEmitter } = require('node:events');
 
-class ShureMxcwAdapter extends EventEmitter {
+class ShureMxcwConnector extends EventEmitter {
   constructor(name = 'Shure MXCW', nextActivationOrder = null) {
     super();
     this.name = name;
@@ -202,4 +202,4 @@ class ShureMxcwAdapter extends EventEmitter {
   }
 }
 
-module.exports = { ShureMxcwAdapter };
+module.exports = { ShureMxcwConnector };

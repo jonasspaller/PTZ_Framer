@@ -14,7 +14,7 @@ COPY package.json package-lock.json ./
 COPY apps/electron/package.json ./apps/electron/package.json
 COPY apps/server/package.json ./apps/server/package.json
 COPY apps/web/package.json ./apps/web/package.json
-COPY packages/adapters/package.json ./packages/adapters/package.json
+COPY packages/connectors/package.json ./packages/connectors/package.json
 COPY packages/core/package.json ./packages/core/package.json
 RUN npm ci --omit=dev --ignore-scripts
 COPY apps/server ./apps/server

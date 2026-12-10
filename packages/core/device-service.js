@@ -1,12 +1,12 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { AutomationTcpServer } = require('../adapters/automation-tcp-server');
-const { getPlugin, getPluginCatalog, getDeviceType, createAdapter: createPluginAdapter } = require('./plugin-registry');
+const { AutomationTcpServer } = require('./automation-tcp-server');
+const { getConnectorDefinition, getConnectorCatalog, getDeviceType, createConnector: createRegistryConnector } = require('./connector-registry');
 
 const DEFAULT_SETTINGS = {
-	schemaVersion: 9,
-	installedPlugins: [],
+	schemaVersion: 10,
+	installedConnectors: [],
 	devices: [],
 	rules: [],
 	automationEnabled: false,
@@ -17,7 +17,7 @@ const DEFAULT_SETTINGS = {
 };
 
 function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || path.join(process.cwd(), 'data', 'settings.json') } = {}) {
-	const adapters = new Map();
+	const connectors = new Map();
 	let activationSequence = 0;
 	const tcpServer = new AutomationTcpServer();
 	let settings = structuredClone(DEFAULT_SETTINGS);
@@ -51,15 +51,18 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		}
 
 		devices = devices.map((device) => device?.type === 'panasonic-aw-ue80' ? { ...device, type: 'panasonic-ptz' } : device);
-		const inferredPluginIds = [...new Set(devices.map((device) => getDeviceType(device?.type)?.pluginId).filter(Boolean))];
-		const installedPlugins = Array.isArray(input.installedPlugins)
-			? [...new Set(input.installedPlugins.filter((pluginId) => getPlugin(pluginId)))]
-			: inferredPluginIds;
-		const installedPluginSet = new Set(installedPlugins);
+		const inferredConnectorIds = [...new Set(devices.map((device) => getDeviceType(device?.type)?.connectorId).filter(Boolean))];
+		// Settings before schema 10 called connectors "plugins" (same IDs).
+		const requestedConnectorIds = Array.isArray(input.installedConnectors) ? input.installedConnectors
+			: Array.isArray(input.installedPlugins) ? input.installedPlugins : null;
+		const installedConnectors = requestedConnectorIds
+			? [...new Set(requestedConnectorIds.filter((connectorId) => getConnectorDefinition(connectorId)))]
+			: inferredConnectorIds;
+		const installedConnectorSet = new Set(installedConnectors);
 		const seenIds = new Set();
 		const normalizedDevices = devices.slice(0, 100).flatMap((device, index) => {
 			const typeDefinition = getDeviceType(device?.type);
-			if (!device || !typeDefinition || !installedPluginSet.has(typeDefinition.pluginId)) return [];
+			if (!device || !typeDefinition || !installedConnectorSet.has(typeDefinition.connectorId)) return [];
 			let id = String(device.id || `${device.type}-${index + 1}`).slice(0, 80);
 			if (seenIds.has(id)) id = `${id.slice(0, 40)}-${randomUUID()}`;
 			seenIds.add(id);
@@ -67,10 +70,10 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 			return [{
 				id,
 				type: device.type,
-				pluginId: typeDefinition.pluginId,
+				connectorId: typeDefinition.connectorId,
 				category: typeDefinition.category,
 				typeLabel: typeDefinition.label,
-				pluginName: getPlugin(typeDefinition.pluginId)?.name || typeDefinition.label,
+				connectorName: getConnectorDefinition(typeDefinition.connectorId)?.name || typeDefinition.label,
 				name: String(device.name || `${typeName} ${index + 1}`).trim().slice(0, 80),
 				host: String(device.host || '').trim().slice(0, 255),
 				port: validPort(device.port, typeDefinition.defaultPort),
@@ -134,7 +137,7 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 			: null;
 		const automationEnabled = typeof input.automationEnabled === 'boolean' ? input.automationEnabled : rules.some((rule) => rule.enabled);
 		const tallyEnabled = input.tallyEnabled === true;
-		return { schemaVersion: 9, installedPlugins, devices: normalizedDevices, rules, automationEnabled, debounceMs, atemDelayMs, tallyEnabled, overview };
+		return { schemaVersion: 10, installedConnectors, devices: normalizedDevices, rules, automationEnabled, debounceMs, atemDelayMs, tallyEnabled, overview };
 	}
 
 	function loadSettingsOnce() {
@@ -145,51 +148,51 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 			settings = structuredClone(DEFAULT_SETTINGS);
 		}
 		settingsLoaded = true;
-		syncAdapters();
+		syncConnectors();
 	}
 
-	function createAdapter(device) {
-		return createPluginAdapter(device, {
+	function createDeviceConnector(device) {
+		return createRegistryConnector(device, {
 			nextActivationSequence: () => ++activationSequence,
 			onProgramInputChange: () => {
-			syncCameraTallies().catch((error) => console.error('Kamera-Tally konnte nicht aktualisiert werden:', error.message));
+				syncCameraTallies().catch((error) => console.error('Kamera-Tally konnte nicht aktualisiert werden:', error.message));
 			}
 		});
 	}
 
-	function syncAdapters() {
-		for (const [id, adapter] of adapters) {
+	function syncConnectors() {
+		for (const [id, connector] of connectors) {
 			const config = settings.devices.find((device) => device.id === id);
-			if (!config || adapter.deviceType !== config.type) {
-				adapter.disconnect();
-				adapters.delete(id);
+			if (!config || connector.deviceType !== config.type) {
+				connector.disconnect();
+				connectors.delete(id);
 			}
 		}
 		for (const device of settings.devices) {
-			if (!adapters.has(device.id)) {
-				const adapter = createAdapter(device);
-				adapter.deviceType = device.type;
-				adapters.set(device.id, adapter);
+			if (!connectors.has(device.id)) {
+				const connector = createDeviceConnector(device);
+				connector.deviceType = device.type;
+				connectors.set(device.id, connector);
 			}
-			const adapter = adapters.get(device.id);
-			const current = adapter.getStatus();
+			const connector = connectors.get(device.id);
+			const current = connector.getStatus();
 			if (current.host !== device.host || current.port !== device.port) {
-				adapter.disconnect();
-				adapter.host = device.host;
-				adapter.port = device.port;
+				connector.disconnect();
+				connector.host = device.host;
+				connector.port = device.port;
 			}
-			adapter.name = device.name;
+			connector.name = device.name;
 			if (getDeviceType(device.type)?.category === 'camera') {
-				adapter.model = device.model;
-				adapter.username = device.username;
-				adapter.password = device.password;
+				connector.model = device.model;
+				connector.username = device.username;
+				connector.password = device.password;
 			}
-			if (getDeviceType(device.type)?.category === 'video-mixer') adapter.inputCount = device.inputCount;
-			if (getDeviceType(device.type)?.capabilities.includes('microphone.active-speakers') && !adapter.ruleListenerAttached) {
-				adapter.on('speaker-change', (event) => handleSpeakerChange(device.id, event));
-				adapter.ruleListenerAttached = true;
+			if (getDeviceType(device.type)?.category === 'video-mixer') connector.inputCount = device.inputCount;
+			if (getDeviceType(device.type)?.capabilities.includes('microphone.active-speakers') && !connector.ruleListenerAttached) {
+				connector.on('speaker-change', (event) => handleSpeakerChange(device.id, event));
+				connector.ruleListenerAttached = true;
 			}
-			if (typeof adapter.updateConfig === 'function') adapter.updateConfig(structuredClone(device));
+			if (typeof connector.updateConfig === 'function') connector.updateConfig(structuredClone(device));
 		}
 	}
 
@@ -197,16 +200,16 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		const activeCameraIds = new Set();
 		if (settings.tallyEnabled) {
 			for (const camera of settings.devices.filter((device) => getDeviceType(device.type)?.capabilities.includes('camera.tally') && device.switcherId && device.inputNumber)) {
-				const switcher = adapters.get(camera.switcherId);
+				const switcher = connectors.get(camera.switcherId);
 				const status = switcher?.getStatus();
 				if (status?.state === 'connected' && status.programInput === camera.inputNumber) activeCameraIds.add(camera.id);
 			}
 		}
 		const updates = settings.devices.filter((device) => getDeviceType(device.type)?.capabilities.includes('camera.tally'))
 			.map((device) => {
-				const adapter = adapters.get(device.id);
-				return ['reachable', 'connected'].includes(adapter?.getStatus().state)
-					? adapter.setTally(activeCameraIds.has(device.id))
+				const connector = connectors.get(device.id);
+				return ['reachable', 'connected'].includes(connector?.getStatus().state)
+					? connector.setTally(activeCameraIds.has(device.id))
 					: null;
 			});
 		const results = await Promise.allSettled(updates.filter(Boolean));
@@ -220,25 +223,25 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		connectionTestState = { id: testId, active: true, success: null };
 		try {
 			await Promise.all(settings.devices.map(async (device) => {
-				const adapter = adapters.get(device.id);
-				if (!adapter) return;
+				const connector = connectors.get(device.id);
+				if (!connector) return;
 				if (!device.host) {
-					adapter.state = 'disconnected';
-					adapter.error = '';
+					connector.state = 'disconnected';
+					connector.error = '';
 					return;
 				}
-				if (typeof adapter.checkConnection !== 'function') return;
+				if (typeof connector.checkConnection !== 'function') return;
 				try {
-					await adapter.checkConnection();
+					await connector.checkConnection();
 				} catch (error) {
-					adapter.state = 'error';
-					adapter.error = error?.message || String(error);
+					connector.state = 'error';
+					connector.error = error?.message || String(error);
 				}
 			}));
 		} finally {
 			const configuredDevices = settings.devices.filter((device) => String(device.host || '').trim());
 			const success = configuredDevices.every((device) => {
-				const state = adapters.get(device.id)?.getStatus().state;
+				const state = connectors.get(device.id)?.getStatus().state;
 				return ['reachable', 'connected'].includes(state);
 			});
 			connectionTestState = { id: testId, active: false, success };
@@ -275,10 +278,10 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 
 	async function runRulesForSpeaker(rules, executionId) {
 		const outcomes = await Promise.all(rules.map(async (rule) => {
-			const camera = adapters.get(rule.cameraId);
+			const camera = connectors.get(rule.cameraId);
 			const cameraConfig = settings.devices.find((device) => device.id === rule.cameraId
 				&& getDeviceType(device.type)?.capabilities.includes('camera.preset.recall'));
-			const switcher = cameraConfig?.switcherId ? adapters.get(cameraConfig.switcherId) : null;
+			const switcher = cameraConfig?.switcherId ? connectors.get(cameraConfig.switcherId) : null;
 			const failures = [];
 			const stillCurrent = () => settings.automationEnabled && executionId === latestExecutionId;
 			if (!stillCurrent()) return null;
@@ -301,7 +304,7 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 	function getLatestRuleTarget() {
 		if (!settings.automationEnabled) return null;
 		const allActiveSpeakers = settings.devices.filter((device) => getDeviceType(device.type)?.capabilities.includes('microphone.active-speakers'))
-			.flatMap((device) => (adapters.get(device.id)?.getStatus().activeSpeakers || [])
+			.flatMap((device) => (connectors.get(device.id)?.getStatus().activeSpeakers || [])
 				.map((speaker) => ({ microphoneSystemId: device.id, seatNumber: speaker.seatNumber, activatedAt: speaker.activatedAt })));
 		if (allActiveSpeakers.length === 0 && settings.overview) {
 			const overviewCamera = settings.devices.find((device) => device.id === settings.overview.cameraId);
@@ -443,8 +446,8 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		connectionTestState = { id: testId, active: true, success: null };
 		const promise = (async () => {
 			const results = await Promise.allSettled(settings.devices.map((device) => {
-				const adapter = adapters.get(device.id);
-				return adapter.connect({ host: device.host, port: device.port });
+				const connector = connectors.get(device.id);
+				return connector.connect({ host: device.host, port: device.port });
 			}));
 			const detectedModels = new Map(results.flatMap((result, index) => {
 				const device = settings.devices[index];
@@ -494,7 +497,7 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 			automationEnabled: settings.automationEnabled,
 			devices: settings.devices.map((device) => {
 				const { username, password, ...publicDevice } = device;
-				return { ...adapters.get(device.id).getStatus(), ...publicDevice };
+				return { ...connectors.get(device.id).getStatus(), ...publicDevice };
 			}),
 			connectionTest: { ...connectionTestState },
 			ruleActivity: Object.fromEntries(ruleActivity),
@@ -506,14 +509,15 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 	function saveSettings(input = {}) {
 		loadSettingsOnce();
 		if (!Array.isArray(input.devices)) throw new Error('Geräteeinstellungen enthalten keine Geräteliste.');
-		const requestedPlugins = new Set(Array.isArray(input.installedPlugins)
-			? input.installedPlugins
-			: input.devices.map((device) => getDeviceType(device?.type)?.pluginId).filter(Boolean));
+		const requestedConnectorIds = Array.isArray(input.installedConnectors) ? input.installedConnectors
+			: Array.isArray(input.installedPlugins) ? input.installedPlugins
+				: input.devices.map((device) => getDeviceType(device?.type)?.connectorId).filter(Boolean);
+		const requestedConnectors = new Set(requestedConnectorIds);
 		const unsupportedDevice = input.devices.find((device) => !device || !getDeviceType(device.type)
-			|| !requestedPlugins.has(getDeviceType(device.type)?.pluginId));
+			|| !requestedConnectors.has(getDeviceType(device.type)?.connectorId));
 		if (unsupportedDevice) throw new Error(`Nicht unterstützter Gerätetyp: ${unsupportedDevice?.type || 'unbekannt'}`);
 		settings = normalizeSettings(input);
-		syncAdapters();
+		syncConnectors();
 		fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
 		const temporaryPath = `${settingsFile}.tmp`;
 		fs.writeFileSync(temporaryPath, JSON.stringify(settings, null, 2), { mode: 0o600 });
@@ -523,38 +527,38 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		return getSettings();
 	}
 
-	function getPlugins() {
+	function getConnectors() {
 		loadSettingsOnce();
-		return getPluginCatalog(settings.installedPlugins);
+		return getConnectorCatalog(settings.installedConnectors);
 	}
 
-	function installPlugin(pluginId) {
+	function installConnector(connectorId) {
 		loadSettingsOnce();
-		if (!getPlugin(pluginId)) throw new Error('Plugin im lokalen Katalog nicht gefunden.');
-		if (!settings.installedPlugins.includes(pluginId)) {
-			saveSettings({ ...settings, installedPlugins: [...settings.installedPlugins, pluginId] });
+		if (!getConnectorDefinition(connectorId)) throw new Error('Connector im lokalen Katalog nicht gefunden.');
+		if (!settings.installedConnectors.includes(connectorId)) {
+			saveSettings({ ...settings, installedConnectors: [...settings.installedConnectors, connectorId] });
 		}
-		return { plugins: getPlugins(), settings: getSettings() };
+		return { connectors: getConnectors(), settings: getSettings() };
 	}
 
-	function uninstallPlugin(pluginId) {
+	function uninstallConnector(connectorId) {
 		loadSettingsOnce();
-		if (!getPlugin(pluginId)) throw new Error('Plugin im lokalen Katalog nicht gefunden.');
-		const deviceTypeNames = getPlugin(pluginId).devices.map((device) => device.type);
+		if (!getConnectorDefinition(connectorId)) throw new Error('Connector im lokalen Katalog nicht gefunden.');
+		const deviceTypeNames = getConnectorDefinition(connectorId).devices.map((device) => device.type);
 		if (settings.devices.some((device) => deviceTypeNames.includes(device.type))) {
-			throw new Error('Entferne zuerst alle Geräte dieses Plugins.');
+			throw new Error('Entferne zuerst alle Geräte dieses Connectors.');
 		}
-		saveSettings({ ...settings, installedPlugins: settings.installedPlugins.filter((id) => id !== pluginId) });
-		return { plugins: getPlugins(), settings: getSettings() };
+		saveSettings({ ...settings, installedConnectors: settings.installedConnectors.filter((id) => id !== connectorId) });
+		return { connectors: getConnectors(), settings: getSettings() };
 	}
 
 	function setMicrophoneStatus(microphoneSystemId, seatNumber, active) {
 		loadSettingsOnce();
 		const system = settings.devices.find((device) => device.id === microphoneSystemId
 			&& getDeviceType(device.type)?.capabilities.includes('microphone.active-speakers'));
-		if (!system) throw new Error('Das ausgewählte MXCW-System wurde nicht gefunden.');
-		const adapter = adapters.get(system.id);
-		return adapter.setSpeakerStatus(seatNumber, Boolean(active));
+		if (!system) throw new Error('Das ausgewählte Mikrofonsystem wurde nicht gefunden.');
+		const connector = connectors.get(system.id);
+		return connector.setSpeakerStatus(seatNumber, Boolean(active));
 	}
 
 	function controlCamera(cameraId, action, preset) {
@@ -562,10 +566,10 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		const camera = settings.devices.find((device) => device.id === cameraId
 			&& getDeviceType(device.type)?.capabilities.includes('camera.preset.recall'));
 		if (!camera) throw new Error('Die ausgewählte Kamera wurde nicht gefunden.');
-		const adapter = adapters.get(camera.id);
-		if (action === 'recallPreset') return adapter.recallPreset(preset);
-		if (action === 'savePreset') return adapter.savePreset(preset);
-		return adapter.control(action);
+		const connector = connectors.get(camera.id);
+		if (action === 'recallPreset') return connector.recallPreset(preset);
+		if (action === 'savePreset') return connector.savePreset(preset);
+		return connector.control(action);
 	}
 
 	function setAtemProgramInput(switcherId, inputNumber) {
@@ -573,14 +577,14 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		const switcher = settings.devices.find((device) => device.id === switcherId
 			&& getDeviceType(device.type)?.capabilities.includes('mixer.program-input'));
 		if (!switcher) throw new Error('Der ausgewählte ATEM-Mischer wurde nicht gefunden.');
-		return adapters.get(switcher.id).changeProgramInput(inputNumber);
+		return connectors.get(switcher.id).changeProgramInput(inputNumber);
 	}
 
 	return {
 		getSettings,
-		getPlugins,
-		installPlugin,
-		uninstallPlugin,
+		getConnectors,
+		installConnector,
+		uninstallConnector,
 		saveSettings,
 		setAutomationEnabled,
 		setMicrophoneStatus,
@@ -610,7 +614,7 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 			currentAppliedTargetKey = null;
 			latestExecutionId += 1;
 			executingTarget = null;
-			await Promise.all([...adapters.values()].map((adapter) => adapter.disconnect()));
+			await Promise.all([...connectors.values()].map((connector) => connector.disconnect()));
 			await tcpServer.stop();
 		}
 	};

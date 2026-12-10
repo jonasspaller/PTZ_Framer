@@ -1,8 +1,9 @@
-const { PanasonicCameraAdapter } = require('../adapters/panasonic-camera');
-const { ShureMxcwAdapter } = require('../adapters/shure-mxcw');
-const { BlackmagicAtemAdapter } = require('../adapters/blackmagic-atem');
+const { PanasonicCameraConnector } = require('../connectors/panasonic-camera');
+const { ShureMxcwConnector } = require('../connectors/shure-mxcw');
+const { ShureMxcConnector } = require('../connectors/shure-mxc');
+const { BlackmagicAtemConnector } = require('../connectors/blackmagic-atem');
 
-const pluginDefinitions = [
+const connectorDefinitions = [
 	{
 		id: 'org.jonasspaller.ptz_framer.panasonic-ptz',
 		apiVersion: 1,
@@ -18,7 +19,7 @@ const pluginDefinitions = [
 				{ key: 'password', label: 'Passwort', type: 'password', autocomplete: 'new-password' }
 			]
 		}],
-		createAdapter: (device) => new PanasonicCameraAdapter(device.name, device.model)
+		createConnector: (device) => new PanasonicCameraConnector(device.name, device.model)
 	},
 	{
 		id: 'org.jonasspaller.ptz_framer.shure-mxcw',
@@ -30,7 +31,19 @@ const pluginDefinitions = [
 			type: 'shure-mxcw', label: 'Shure MXCW', category: 'microphone-system', defaultPort: 2202,
 			capabilities: ['microphone.active-speakers']
 		}],
-		createAdapter: (device, context) => new ShureMxcwAdapter(device.name, context.nextActivationSequence)
+		createConnector: (device, context) => new ShureMxcwConnector(device.name, context.nextActivationSequence)
+	},
+	{
+		id: 'org.jonasspaller.ptz_framer.shure-mxc',
+		apiVersion: 1,
+		name: 'Shure MXC',
+		version: '1.0.0',
+		description: 'Liest aktive Sprechstellen einer Shure MXC-Zentrale (früher DIS-CCU / DCS 6000) aus.',
+		devices: [{
+			type: 'shure-mxc', label: 'Shure MXC', category: 'microphone-system', defaultPort: 3142,
+			capabilities: ['microphone.active-speakers']
+		}],
+		createConnector: (device, context) => new ShureMxcConnector(device.name, context.nextActivationSequence)
 	},
 	{
 		id: 'org.jonasspaller.ptz_framer.blackmagic-atem',
@@ -43,34 +56,34 @@ const pluginDefinitions = [
 			capabilities: ['mixer.program-input', 'mixer.preview-input'],
 			settingsFields: [{ key: 'inputCount', label: 'Program-Eingänge', type: 'select', options: [{ value: 4, label: '4 Eingänge' }, { value: 8, label: '8 Eingänge' }] }]
 		}],
-		createAdapter: (device, context) => new BlackmagicAtemAdapter(device.name, context.onProgramInputChange)
+		createConnector: (device, context) => new BlackmagicAtemConnector(device.name, context.onProgramInputChange)
 	}
 ];
 
-const pluginsById = new Map(pluginDefinitions.map((plugin) => [plugin.id, plugin]));
-const deviceTypes = new Map(pluginDefinitions.flatMap((plugin) => plugin.devices.map((device) => [device.type, { ...device, pluginId: plugin.id }])));
+const connectorsById = new Map(connectorDefinitions.map((connector) => [connector.id, connector]));
+const deviceTypes = new Map(connectorDefinitions.flatMap((connector) => connector.devices.map((device) => [device.type, { ...device, connectorId: connector.id }])));
 
-function getPluginCatalog(installedPluginIds = []) {
-	const installed = new Set(installedPluginIds);
-	return pluginDefinitions.map(({ createAdapter, ...plugin }) => ({ ...plugin, installed: installed.has(plugin.id) }));
+function getConnectorCatalog(installedConnectorIds = []) {
+	const installed = new Set(installedConnectorIds);
+	return connectorDefinitions.map(({ createConnector, ...connector }) => ({ ...connector, installed: installed.has(connector.id) }));
 }
 
-function getPlugin(pluginId) {
-	return pluginsById.get(pluginId) || null;
+function getConnectorDefinition(connectorId) {
+	return connectorsById.get(connectorId) || null;
 }
 
 function getDeviceType(type) {
 	return deviceTypes.get(type) || null;
 }
 
-function getPluginForDeviceType(type) {
+function getConnectorForDeviceType(type) {
 	const definition = getDeviceType(type);
-	return definition ? getPlugin(definition.pluginId) : null;
+	return definition ? getConnectorDefinition(definition.connectorId) : null;
 }
 
-function createAdapter(device, context = {}) {
-	const plugin = getPluginForDeviceType(device.type);
-	return plugin?.createAdapter(device, context) || null;
+function createConnector(device, context = {}) {
+	const connector = getConnectorForDeviceType(device.type);
+	return connector?.createConnector(device, context) || null;
 }
 
-module.exports = { getPluginCatalog, getPlugin, getDeviceType, getPluginForDeviceType, createAdapter };
+module.exports = { getConnectorCatalog, getConnectorDefinition, getDeviceType, getConnectorForDeviceType, createConnector };

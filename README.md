@@ -10,7 +10,8 @@ Currently supported devices:
 
 ### Microphone systems:
 
-- Shure MXCW
+- Shure MXCW (TCP port 2202)
+- Shure MXC, formerly DIS DCS 6000 / DIS-CCU (TCP port 3142)
 
 ### PTZ cameras
 
@@ -19,6 +20,8 @@ Currently supported devices:
 ### Video Switchers
 
 - BlackmagicDesign ATEM series
+
+Device support is provided by **connectors**. Install the connectors you need on the *Connectors* page; their device types then become available in the settings. Developer documentation: [docs/CONNECTOR_DEVELOPMENT.md](docs/CONNECTOR_DEVELOPMENT.md).
 
 ## Features
 

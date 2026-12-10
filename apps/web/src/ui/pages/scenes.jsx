@@ -5,15 +5,15 @@ function makeId() {
 	return globalThis.crypto?.randomUUID?.() || `rule-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-export default function RulesPage({ settings, plugins, status, saveRules, busy, draftRules, setDraftRules }) {
+export default function RulesPage({ settings, connectors, status, saveRules, busy, draftRules, setDraftRules }) {
 
 	const rules = settings.rules || [];
 	const [showAutoAssign, setShowAutoAssign] = useState(false);
 	const [autoAssignCount, setAutoAssignCount] = useState('4');
 
 	const devices = settings.devices || [];
-	const cameras = devices.filter((device) => device.category === 'camera' && plugins.some((plugin) => plugin.devices.some((type) => type.type === device.type && type.capabilities.includes('camera.preset.recall'))));
-	const microphones = devices.filter((device) => device.category === 'microphone-system' && plugins.some((plugin) => plugin.devices.some((type) => type.type === device.type && type.capabilities.includes('microphone.active-speakers'))));
+	const cameras = devices.filter((device) => device.category === 'camera' && connectors.some((connector) => connector.devices.some((type) => type.type === device.type && type.capabilities.includes('camera.preset.recall'))));
+	const microphones = devices.filter((device) => device.category === 'microphone-system' && connectors.some((connector) => connector.devices.some((type) => type.type === device.type && type.capabilities.includes('microphone.active-speakers'))));
 	const update = (id, field, value) => setDraftRules((current) => current.map((rule) => rule.id === id ? { ...rule, [field]: value } : rule));
 	const dirty = JSON.stringify(draftRules) !== JSON.stringify(rules);
 	const addRuleDraft = () => {
@@ -122,9 +122,9 @@ export default function RulesPage({ settings, plugins, status, saveRules, busy, 
 
 									<h2>Sprechstelle {Number(rule.seatNumber) > 0 ? rule.seatNumber : '…'}</h2>
 								</div>
-								<label>Mikrofonsystem<select value={rule.microphoneSystemId} onChange={(event) => update(rule.id, 'microphoneSystemId', event.target.value)}>{microphones.map((device) => <option key={device.id} value={device.id}>{device.pluginName || device.typeLabel}: {device.name}</option>)}</select></label>
+								<label>Mikrofonsystem<select value={rule.microphoneSystemId} onChange={(event) => update(rule.id, 'microphoneSystemId', event.target.value)}>{microphones.map((device) => <option key={device.id} value={device.id}>{device.connectorName || device.typeLabel}: {device.name}</option>)}</select></label>
 								<label>Sprechstelle Nr.<input type="number" min="1" value={rule.seatNumber} onChange={(event) => update(rule.id, 'seatNumber', event.target.value)} /></label>
-								<label>Kamera<select value={rule.cameraId} onChange={(event) => update(rule.id, 'cameraId', event.target.value)}>{cameras.map((device) => <option key={device.id} value={device.id}>{device.pluginName || device.typeLabel}: {device.name}{device.switcherId ? ` · ATEM ${device.inputNumber}` : ''}</option>)}</select></label>
+								<label>Kamera<select value={rule.cameraId} onChange={(event) => update(rule.id, 'cameraId', event.target.value)}>{cameras.map((device) => <option key={device.id} value={device.id}>{device.connectorName || device.typeLabel}: {device.name}{device.switcherId ? ` · ATEM ${device.inputNumber}` : ''}</option>)}</select></label>
 								<label>Preset abrufen<input type="number" min="1" max="100" value={rule.preset} onChange={(event) => update(rule.id, 'preset', event.target.value)} /></label>
 								<label className="rule-enabled"><span>Status</span><span className="rule-enabled-choice"><input type="checkbox" checked={rule.enabled} disabled={busy} onChange={(event) => update(rule.id, 'enabled', event.target.checked)} /> Aktiv</span></label>
 								<button className="remove-device rule-remove" disabled={busy} onClick={() => setDraftRules((current) => current.filter((item) => item.id !== rule.id))}>Entfernen</button>

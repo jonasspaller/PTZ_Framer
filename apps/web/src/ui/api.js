@@ -21,9 +21,9 @@ async function request(path, method = 'GET', body) {
 const browserApi = {
   getStatus: () => request('/api/status'),
   getSettings: () => request('/api/settings'),
-  getPlugins: () => request('/api/plugins'),
-  installPlugin: (pluginId) => request(`/api/plugins/${encodeURIComponent(pluginId)}/install`, 'POST'),
-  uninstallPlugin: (pluginId) => request(`/api/plugins/${encodeURIComponent(pluginId)}/uninstall`, 'POST'),
+  getConnectors: () => request('/api/connectors'),
+  installConnector: (connectorId) => request(`/api/connectors/${encodeURIComponent(connectorId)}/install`, 'POST'),
+  uninstallConnector: (connectorId) => request(`/api/connectors/${encodeURIComponent(connectorId)}/uninstall`, 'POST'),
   setAutomationEnabled: (enabled) => request('/api/automation', 'PUT', { enabled }),
   authenticate: async (username, password) => {
     browserCredentials = btoa(Array.from(new TextEncoder().encode(`${username}:${password}`), (byte) => String.fromCharCode(byte)).join(''));

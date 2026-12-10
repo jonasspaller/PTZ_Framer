@@ -1,6 +1,6 @@
 const { Atem, AtemConnectionStatus } = require('atem-connection');
 
-class BlackmagicAtemAdapter {
+class BlackmagicAtemConnector {
   constructor(name = 'Blackmagic ATEM', onProgramInputChange = () => {}) {
     this.name = name;
     this.host = '';
@@ -112,4 +112,4 @@ class BlackmagicAtemAdapter {
   }
 }
 
-module.exports = { BlackmagicAtemAdapter };
+module.exports = { BlackmagicAtemConnector };

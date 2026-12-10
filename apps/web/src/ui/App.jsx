@@ -6,13 +6,13 @@ import CamerasPage from './pages/cameras.jsx';
 import MicrophonesPage from './pages/microphones.jsx';
 import RulesPage from './pages/scenes.jsx';
 import SettingsPage from './pages/settings.jsx';
-import PluginsPage from './pages/plugins.jsx';
+import ConnectorsPage from './pages/connectors.jsx';
 import { ptzControl } from './api.js';
 
 const defaultSettings = {
-	schemaVersion: 9,
+	schemaVersion: 10,
 	tallyEnabled: false,
-	installedPlugins: [],
+	installedConnectors: [],
 	devices: []
 };
 
@@ -24,7 +24,7 @@ function makeId() {
 function App() {
 	const [activeTab, setActiveTab] = useState('Übersicht');
 	const [settings, setSettings] = useState(defaultSettings);
-	const [plugins, setPlugins] = useState([]);
+	const [connectors, setConnectors] = useState([]);
 	const [status, setStatus] = useState(emptyStatus);
 	const [notice, setNotice] = useState('Noch keine Geräteverbindung geprüft.');
 	const [busy, setBusy] = useState(false);
@@ -51,11 +51,11 @@ function App() {
 	};
 
 	useEffect(() => {
-		Promise.all([ptzControl.getSettings(), ptzControl.getStatus(), ptzControl.getPlugins()])
-			.then(([savedSettings, currentStatus, pluginCatalog]) => {
+		Promise.all([ptzControl.getSettings(), ptzControl.getStatus(), ptzControl.getConnectors()])
+			.then(([savedSettings, currentStatus, connectorCatalog]) => {
 				setSettings(savedSettings);
 				setSceneDraftRules(savedSettings.rules || []);
-				setPlugins(pluginCatalog);
+				setConnectors(connectorCatalog);
 				applyStatus(currentStatus);
 				setApiReady(true);
 			})
@@ -73,10 +73,10 @@ function App() {
 		try {
 			if (!ptzControl.authenticate) throw new Error('Anmeldung ist hier nicht verfügbar.');
 			await ptzControl.authenticate(username, password);
-			const [savedSettings, currentStatus, pluginCatalog] = await Promise.all([ptzControl.getSettings(), ptzControl.getStatus(), ptzControl.getPlugins()]);
+			const [savedSettings, currentStatus, connectorCatalog] = await Promise.all([ptzControl.getSettings(), ptzControl.getStatus(), ptzControl.getConnectors()]);
 			setSettings(savedSettings);
 			setSceneDraftRules(savedSettings.rules || []);
-			setPlugins(pluginCatalog);
+			setConnectors(connectorCatalog);
 			applyStatus(currentStatus);
 			setRequiresAuthentication(false);
 			setApiReady(true);
@@ -109,23 +109,23 @@ function App() {
 
 	const addDevice = (type) => {
 		const count = settings.devices.filter((device) => device.type === type).length + 1;
-		const typeDefinition = plugins.flatMap((plugin) => plugin.devices).find((device) => device.type === type);
+		const typeDefinition = connectors.flatMap((connector) => connector.devices).find((device) => device.type === type);
 		if (!typeDefinition) return;
 		const camera = typeDefinition.category === 'camera';
 		const switcher = typeDefinition.category === 'video-mixer';
-		const pluginDefaults = Object.fromEntries((typeDefinition.settingsFields || []).map((field) => [
+		const connectorDefaults = Object.fromEntries((typeDefinition.settingsFields || []).map((field) => [
 			field.key, field.defaultValue ?? field.options?.[0]?.value ?? ''
 		]));
 		const device = {
 			id: makeId(),
 			type,
-			pluginId: plugins.find((plugin) => plugin.devices.some((deviceType) => deviceType.type === type))?.id,
+			connectorId: connectors.find((connector) => connector.devices.some((deviceType) => deviceType.type === type))?.id,
 			category: typeDefinition.category,
 			typeLabel: typeDefinition.label,
 			name: camera ? `Cam ${count}` : `${typeDefinition.label} ${count}`,
 			host: '',
 			port: typeDefinition.defaultPort,
-			...pluginDefaults,
+			...connectorDefaults,
 			...(camera ? { switcherId: '', inputNumber: null } : {}),
 			...(switcher ? { inputCount: 4 } : {})
 		};
@@ -205,28 +205,28 @@ function App() {
 	const cameras = settings.devices.filter((device) => device.category === 'camera');
 	const microphoneSystems = settings.devices.filter((device) => device.category === 'microphone-system');
 	const switchers = settings.devices.filter((device) => device.category === 'video-mixer');
-	const installPlugin = async (pluginId) => {
+	const installConnector = async (connectorId) => {
 		setBusy(true);
 		try {
-			const result = await ptzControl.installPlugin(pluginId);
-			setPlugins(result.plugins);
+			const result = await ptzControl.installConnector(connectorId);
+			setConnectors(result.connectors);
 			setSettings(result.settings);
-			setNotice('Plugin installiert. Die bereitgestellten Gerätetypen sind jetzt verfügbar.');
-		} catch (error) { setNotice(`Plugin konnte nicht installiert werden: ${error.message}`); }
+			setNotice('Connector installiert. Die bereitgestellten Gerätetypen sind jetzt verfügbar.');
+		} catch (error) { setNotice(`Connector konnte nicht installiert werden: ${error.message}`); }
 		finally { setBusy(false); }
 	};
-	const uninstallPlugin = async (pluginId) => {
+	const uninstallConnector = async (connectorId) => {
 		setBusy(true);
 		try {
-			const result = await ptzControl.uninstallPlugin(pluginId);
-			setPlugins(result.plugins);
+			const result = await ptzControl.uninstallConnector(connectorId);
+			setConnectors(result.connectors);
 			setSettings(result.settings);
-			setNotice('Plugin deinstalliert.');
-		} catch (error) { setNotice(`Plugin konnte nicht deinstalliert werden: ${error.message}`); }
+			setNotice('Connector deinstalliert.');
+		} catch (error) { setNotice(`Connector konnte nicht deinstalliert werden: ${error.message}`); }
 		finally { setBusy(false); }
 	};
 	const onlineCameras = cameras.filter((device) => ['reachable', 'connected'].includes(statusFor(device).state)).length;
-	const onlineMxcw = microphoneSystems.filter((device) => statusFor(device).state === 'connected').length;
+	const onlineMicrophoneSystems = microphoneSystems.filter((device) => statusFor(device).state === 'connected').length;
 	const configuredDevices = settings.devices.filter((device) => String(device.host || '').trim());
 	const failedConnections = configuredDevices.filter((device) => !['reachable', 'connected'].includes(statusFor(device).state));
 	const hasUnconfiguredDevices = settings.devices.some((device) => !String(device.host || '').trim());
@@ -244,7 +244,7 @@ function App() {
 		<aside className="sidebar">
 			<div className="brand"><div className="brand-mark"><span /></div><div><strong>PTZ_Framer</strong><small>CAMERA CONTROL</small></div></div>
 			<div className="workspace-label">STEUERZENTRALE</div>
-			<nav>{['Übersicht', 'Kameras', 'Videomischer', 'Mikrofone', 'Szenen', 'Plugins', 'Einstellungen'].map((item, index) => <button key={item} className={`nav-item ${activeTab === item ? 'selected' : ''}`} onClick={() => setActiveTab(item)}><span className="nav-icon">{['◫', '◎', '▣', '⌁', '▦', '◈', '⚙'][index]}</span>{item}{item === 'Kameras' && <em>{cameras.length}</em>}</button>)}</nav>
+			<nav>{['Übersicht', 'Kameras', 'Videomischer', 'Mikrofone', 'Szenen', 'Connectors', 'Einstellungen'].map((item, index) => <button key={item} className={`nav-item ${activeTab === item ? 'selected' : ''}`} onClick={() => setActiveTab(item)}><span className="nav-icon">{['◫', '◎', '▣', '⌁', '▦', '◈', '⚙'][index]}</span>{item}{item === 'Kameras' && <em>{cameras.length}</em>}</button>)}</nav>
 			<div className="sidebar-bottom">
 				<div className="sidebar-notice" role="status" aria-live="polite"><span aria-hidden="true">ⓘ</span><p>{notice}</p></div>
 				<div className="connection-label"><i key={connectionPulseId || 'idle'} className={`dot ${sidebarConnection.state} ${connectionPulseId ? 'connection-test-pulse' : ''}`} />{sidebarConnection.label}</div>
@@ -252,9 +252,9 @@ function App() {
 		</aside>
 		<main className="main-content">
 
-			{activeTab === 'Plugins' ? <PluginsPage plugins={plugins} settings={settings} onInstall={installPlugin} onUninstall={uninstallPlugin} busy={busy} /> : activeTab === 'Einstellungen' ? <SettingsPage settings={settings} plugins={plugins} updateDevice={updateDevice} updateOverview={updateOverview} updateGlobal={updateGlobal} addDevice={addDevice} removeDevice={removeDevice} statusFor={statusFor} onSave={saveSettings} busy={busy} dirty={settingsDirty} /> : activeTab === 'Szenen' ? <RulesPage settings={settings} plugins={plugins} status={status} saveRules={saveRules} busy={busy} draftRules={sceneDraftRules} setDraftRules={setSceneDraftRules} /> : activeTab === 'Mikrofone' ? <MicrophonesPage microphoneSystems={microphoneSystems} statusFor={statusFor} /> : activeTab === 'Kameras' ? <CamerasPage cameras={cameras} statusFor={statusFor} /> : activeTab === 'Videomischer' ? <VideoMixerPage switchers={switchers} statusFor={statusFor} /> : <Dashboard
+			{activeTab === 'Connectors' ? <ConnectorsPage connectors={connectors} settings={settings} onInstall={installConnector} onUninstall={uninstallConnector} busy={busy} /> : activeTab === 'Einstellungen' ? <SettingsPage settings={settings} connectors={connectors} updateDevice={updateDevice} updateOverview={updateOverview} updateGlobal={updateGlobal} addDevice={addDevice} removeDevice={removeDevice} statusFor={statusFor} onSave={saveSettings} busy={busy} dirty={settingsDirty} /> : activeTab === 'Szenen' ? <RulesPage settings={settings} connectors={connectors} status={status} saveRules={saveRules} busy={busy} draftRules={sceneDraftRules} setDraftRules={setSceneDraftRules} /> : activeTab === 'Mikrofone' ? <MicrophonesPage microphoneSystems={microphoneSystems} statusFor={statusFor} /> : activeTab === 'Kameras' ? <CamerasPage cameras={cameras} statusFor={statusFor} /> : activeTab === 'Videomischer' ? <VideoMixerPage switchers={switchers} statusFor={statusFor} /> : <Dashboard
 				activeTab={activeTab} setActiveTab={setActiveTab} automatic={automatic} onToggleAutomation={toggleAutomation} rules={rules}
-				cameras={cameras} microphoneSystems={microphoneSystems} switchers={switchers} statusFor={statusFor} onlineCameras={onlineCameras} onlineMxcw={onlineMxcw}
+				cameras={cameras} microphoneSystems={microphoneSystems} switchers={switchers} statusFor={statusFor} onlineCameras={onlineCameras} onlineMicrophoneSystems={onlineMicrophoneSystems}
 				onConnect={connectDevices} busy={busy}
 			/>}
 		</main>

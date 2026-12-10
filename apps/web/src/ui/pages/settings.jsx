@@ -5,9 +5,9 @@ function CategoryHeader({ title, description, typeOptions = [], selectedType, on
 	return <div className="settings-category-head"><div><h2>{title}</h2><p>{description}</p></div>{onAdd && <div className="settings-add-device">{typeOptions.length > 0 && <select aria-label={`${title} Gerätetyp`} value={selectedType || typeOptions[0].type} onChange={(event) => onSelectType(event.target.value)}>{typeOptions.map((type) => <option key={type.type} value={type.type}>{type.label}</option>)}</select>}<button className="button secondary" disabled={!typeOptions.length} onClick={onAdd}>＋ {addLabel}</button></div>}</div>;
 }
 
-export default function SettingsPage({ settings, plugins, updateDevice, updateOverview, updateGlobal, addDevice, removeDevice, statusFor, onSave, busy, dirty }) {
+export default function SettingsPage({ settings, connectors, updateDevice, updateOverview, updateGlobal, addDevice, removeDevice, statusFor, onSave, busy, dirty }) {
 	const [selectedTypes, setSelectedTypes] = useState({});
-	const typeOptions = (category) => plugins.filter((plugin) => plugin.installed).flatMap((plugin) => plugin.devices).filter((device) => device.category === category);
+	const typeOptions = (category) => connectors.filter((connector) => connector.installed).flatMap((connector) => connector.devices).filter((device) => device.category === category);
 	const cameras = settings.devices.filter((device) => device.category === 'camera');
 	const microphones = settings.devices.filter((device) => device.category === 'microphone-system');
 	const switchers = settings.devices.filter((device) => device.category === 'video-mixer');
@@ -34,10 +34,10 @@ export default function SettingsPage({ settings, plugins, updateDevice, updateOv
 	const deviceRow = (device) => {
 		const camera = device.category === 'camera';
 		const switcher = device.category === 'video-mixer';
-		const definition = plugins.flatMap((plugin) => plugin.devices).find((type) => type.type === device.type);
+		const definition = connectors.flatMap((connector) => connector.devices).find((type) => type.type === device.type);
 		const assignedSwitcher = switchers.find((item) => item.id === device.switcherId);
 		return <article className="settings-device-row" key={device.id}>
-			<div className="settings-device-heading"><div><small>{device.pluginName || device.typeLabel || 'GERÄTE-PLUGIN'} · {device.typeLabel || device.category}</small><b>{device.name}</b></div><StatusPill state={statusFor(device).state} /><button className="remove-device" disabled={busy} onClick={() => remove(device.id)}>Entfernen</button></div>
+			<div className="settings-device-heading"><div><small>{device.connectorName || device.typeLabel || 'CONNECTOR'} · {device.typeLabel || device.category}</small><b>{device.name}</b></div><StatusPill state={statusFor(device).state} /><button className="remove-device" disabled={busy} onClick={() => remove(device.id)}>Entfernen</button></div>
 			<div className="settings-device-fields">
 				<label>Name<input value={device.name} maxLength="80" onChange={(event) => changeDevice(device.id, 'name', event.target.value)} /></label>
 				<label>IP-Adresse / Hostname<input value={device.host} maxLength="255" placeholder="z. B. 192.168.1.81" onChange={(event) => changeDevice(device.id, 'host', event.target.value)} /></label>
@@ -73,7 +73,7 @@ export default function SettingsPage({ settings, plugins, updateDevice, updateOv
 		</section>
 
 		<section className="settings-category">
-			<CategoryHeader title="Kameras" description="Kameratypen aus installierten Plugins." typeOptions={typeOptions('camera')} selectedType={selectedTypes.camera} onSelectType={(type) => setSelectedTypes((current) => ({ ...current, camera: type }))} onAdd={() => addCategoryDevice('camera')} addLabel="Kamera anlegen" />
+			<CategoryHeader title="Kameras" description="Kameratypen aus installierten Connectors." typeOptions={typeOptions('camera')} selectedType={selectedTypes.camera} onSelectType={(type) => setSelectedTypes((current) => ({ ...current, camera: type }))} onAdd={() => addCategoryDevice('camera')} addLabel="Kamera anlegen" />
 			{cameras.length ? <div className="settings-device-list">{cameras.map(deviceRow)}</div> : <div className="settings-empty">Noch keine Kameras eingerichtet.</div>}
 		</section>
 		<section className="settings-category"><CategoryHeader title="Mikrofone" description="Mikrofon-Systeme für aktive Sprechstellen." typeOptions={typeOptions('microphone-system')} selectedType={selectedTypes['microphone-system']} onSelectType={(type) => setSelectedTypes((current) => ({ ...current, 'microphone-system': type }))} onAdd={() => addCategoryDevice('microphone-system')} addLabel="Mikrofon anlegen" />{microphones.length ? <div className="settings-device-list">{microphones.map(deviceRow)}</div> : <div className="settings-empty">Noch keine Mikrofon-Systeme eingerichtet.</div>}</section>
