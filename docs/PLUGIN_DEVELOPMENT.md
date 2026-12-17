@@ -91,6 +91,10 @@ class ExampleCameraAdapter {
 
 `state` sollte einen dieser Werte verwenden: `disconnected`, `connecting`, `connected`, `reachable` oder `error`. `getStatus()` muss ein einfach serialisierbares Objekt zurückgeben. Zugangsdaten dürfen darin nicht enthalten sein. Aktionen sollen bei Fehlern ein `Error` werfen; der Host zeigt dessen Meldung in der Oberfläche an.
 
+Gerätetypen ohne Netzwerkadresse setzen `hostless: true`. Der Host zeigt für sie weder IP noch Port an und wertet einen leeren Host nicht als getrennt.
+
+Hat ein Mischer-Adapter die Methode `setInputs(inputs, overviewCameraId)`, ruft der Host sie nach jedem Laden und Speichern mit den zugewiesenen Kameras auf (`[{ id, host, resolve }]`). Meldet `getStatus()` zusätzlich `onAirInput`, folgt das Kamera-Tally diesem Wert statt `programInput`.
+
 Der Host ruft `updateConfig(config)` synchron nach dem Erstellen und nach dem Speichern von Geräteeinstellungen auf, wenn diese Methode vorhanden ist. Der vollständige Geräteeintrag wird übergeben. Änderungen an Host oder Port trennen einen bestehenden Adapter vor dem Übernehmen der neuen Werte. Die eigentliche Wiederverbindung erfolgt beim nächsten Verbindungstest.
 
 Nach dem ersten Verbindungstest ruft der Host bei konfigurierten Geräten außerdem einmal pro Sekunde `checkConnection()` auf, sofern der Adapter diese Methode implementiert. Sie soll schnell und ohne Nebenwirkungen `true` oder `false` zurückgeben; ein Promise ist ebenfalls zulässig. Fehler können geworfen werden; der Host übernimmt die Meldung in `getStatus().error` und setzt den Zustand auf `error`. Ohne diese optionale Methode bleibt der vom Adapter über `getStatus()` gemeldete Verbindungszustand maßgeblich. Verbindungsabbrüche sollen den Zustand sofort oder spätestens beim nächsten Prüfzyklus auf `disconnected` beziehungsweise `error` setzen.

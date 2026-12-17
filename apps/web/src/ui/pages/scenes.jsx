@@ -81,7 +81,7 @@ export default function RulesPage({ settings, plugins, status, saveRules, busy, 
 
 					<h1>Szenenregeln</h1>
 
-					<p>Die jüngste aktive Sprechstelle bestimmt das Preset. Die Kamera wählt zugleich ihren zugeordneten ATEM-Eingang. Beim Ausschalten wird zur vorherigen aktiven Sprechstelle zurückgekehrt.</p>
+					<p>Die jüngste aktive Sprechstelle bestimmt das Preset. Die Kamera wählt zugleich ihren zugeordneten Mischer-Eingang. Beim Ausschalten wird zur vorherigen aktiven Sprechstelle zurückgekehrt.</p>
 				</div>
 
 				<div className="welcome-actions">

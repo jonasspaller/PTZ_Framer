@@ -161,7 +161,8 @@ body {
 
 .main-content {
     margin-left: 244px;
-    min-height: 100vh
+    min-height: 100vh;
+	padding: 38px 44px 25px;
 }
 
 .topbar {
@@ -212,21 +213,32 @@ body {
     font: 10px 'DM Mono', monospace
 }
 
-.page-wrap {
-    max-width: 1420px;
-    margin: auto;
-    padding: 38px 44px 25px
+/* Dashboard Page */
+
+#dashboard-page section:not(:first-child) {
+	margin-top: 2rem;
+}
+
+.section-header small {
+	font-size: .75rem;
+    color: #7f8d98;
 }
 
 .welcome-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 27px
 }
 
-.welcome-row .eyebrow {
-    font-size: 9px
+.welcome-row div {
+	display: flex;
+	gap: 1rem;
+	align-items: center;
+}
+
+.welcome-row div span {
+	font-size: 9px;
+    color: #7f8d98;
 }
 
 .live-indicator {
@@ -262,11 +274,6 @@ h1 span {
     color: #62d4b2
 }
 
-.welcome-row p {
-    font-size: 12px;
-    color: #87949f
-}
-
 .button {
     height: 38px;
     border: 1px solid #394a53;
@@ -293,24 +300,11 @@ h1 span {
     font-size: 16px
 }
 
-.stats-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 13px;
-    margin-bottom: 35px
-}
-
-.stat-card,
 .camera-card,
 .panel {
     background: #17212a;
     border: 1px solid #2a3741;
     border-radius: 8px
-}
-
-.stat-card {
-    height: 119px;
-    padding: 16px 18px
 }
 
 .stat-head {
@@ -365,8 +359,7 @@ h1 span {
     display: flex;
     align-items: center;
     gap: 9px;
-    font-size: 9px;
-    color: #7f8d98;
+    
     margin-top: 7px
 }
 
@@ -390,14 +383,14 @@ h1 span {
     background: #203a33
 }
 
-.section-heading {
+.section-header {
     display: flex;
-    align-items: end;
+    align-items: center;
     justify-content: space-between;
-    margin-bottom: 15px
+    margin-bottom: 1rem;
 }
 
-.section-heading h2,
+.section-header h2,
 .panel h2 {
     font: 600 16px Manrope, sans-serif;
     margin-top: 6px
@@ -604,6 +597,10 @@ h1 span {
     margin-top: 17px
 }
 
+.bottom-grid.single {
+    grid-template-columns: 1fr
+}
+
 .panel {
     min-height: 219px;
     padding: 16px
@@ -697,39 +694,10 @@ h1 span {
     background: #d8fff2
 }
 
-.automation-graphic {
-    height: 116px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 18px
-}
-
-.flow-node,
 .flow-rule {
     display: grid;
     place-items: center;
     gap: 5px
-}
-
-.flow-node {
-    width: 53px;
-    height: 53px;
-    border: 1px solid #34454c;
-    border-radius: 9px;
-    background: #1d2b31
-}
-
-.flow-node span,
-.flow-rule span {
-    font-size: 18px;
-    color: #70d9bb
-}
-
-.flow-node small,
-.flow-rule small {
-    font: 7px 'DM Mono', monospace;
-    color: #85939b
 }
 
 .flow-rule {

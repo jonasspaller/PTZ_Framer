@@ -60,7 +60,9 @@ jobs:
           node -e '
             const fs = require("fs"), path = require("path"), dir = path.resolve(process.argv[1]);
             const file = fs.readdirSync(dir).find((name) => /\.(dll|so\.6)$/i.test(name));
-            console.log(require("koffi").load(path.join(dir, file)).func("const char *NDIlib_version()")());
+            const lib = require("koffi").load(path.join(dir, file));
+            console.log(lib.func("const char *NDIlib_version()")());
+            for (const name of ["send_create", "send_destroy", "send_send_video_v2"]) lib.func(`void NDIlib_${name}()`);
           ' "${{ matrix.resources }}"
 
   docker:
@@ -72,5 +74,7 @@ jobs:
       - name: NDI Runtime im Image laden
         run: |
           docker run --rm ptz_framer:dry-run node -e '
-            console.log(require("koffi").load("/app/vendor/ndi/linux-x64/libndi.so.6").func("const char *NDIlib_version()")());
+            const lib = require("koffi").load("/app/vendor/ndi/linux-x64/libndi.so.6");
+            console.log(lib.func("const char *NDIlib_version()")());
+            for (const name of ["send_create", "send_destroy", "send_send_video_v2"]) lib.func("void NDIlib_" + name + "()");
           '

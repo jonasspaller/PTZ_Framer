@@ -127,7 +127,7 @@ function App() {
 			port: typeDefinition.defaultPort,
 			...pluginDefaults,
 			...(camera ? { switcherId: '', inputNumber: null } : {}),
-			...(switcher ? { inputCount: 4 } : {})
+			...(typeDefinition.hostless ? { hostless: true } : switcher ? { inputCount: 4 } : {})
 		};
 		setSettingsDirty(true);
 		setSettings((current) => ({ ...current, devices: [...current.devices, device] }));
@@ -227,9 +227,11 @@ function App() {
 	};
 	const onlineCameras = cameras.filter((device) => ['reachable', 'connected'].includes(statusFor(device).state)).length;
 	const onlineMxcw = microphoneSystems.filter((device) => statusFor(device).state === 'connected').length;
-	const configuredDevices = settings.devices.filter((device) => String(device.host || '').trim());
+	// Geräte ohne Netzwerkadresse (virtueller Mischer) gelten als eingerichtet, sobald ihnen eine Kamera zugewiesen ist.
+	const isConfigured = (device) => device.hostless ? device.inputCount > 0 : Boolean(String(device.host || '').trim());
+	const configuredDevices = settings.devices.filter(isConfigured);
 	const failedConnections = configuredDevices.filter((device) => !['reachable', 'connected'].includes(statusFor(device).state));
-	const hasUnconfiguredDevices = settings.devices.some((device) => !String(device.host || '').trim());
+	const hasUnconfiguredDevices = settings.devices.some((device) => !isConfigured(device));
 	const sidebarConnection = settings.devices.length === 0
 		? { label: 'Keine Geräte eingerichtet', state: 'gray' }
 		: failedConnections.length
@@ -252,7 +254,7 @@ function App() {
 		</aside>
 		<main className="main-content">
 
-			{activeTab === 'Plugins' ? <PluginsPage plugins={plugins} settings={settings} onInstall={installPlugin} onUninstall={uninstallPlugin} busy={busy} /> : activeTab === 'Einstellungen' ? <SettingsPage settings={settings} plugins={plugins} updateDevice={updateDevice} updateOverview={updateOverview} updateGlobal={updateGlobal} addDevice={addDevice} removeDevice={removeDevice} statusFor={statusFor} onSave={saveSettings} busy={busy} dirty={settingsDirty} /> : activeTab === 'Szenen' ? <RulesPage settings={settings} plugins={plugins} status={status} saveRules={saveRules} busy={busy} draftRules={sceneDraftRules} setDraftRules={setSceneDraftRules} /> : activeTab === 'Mikrofone' ? <MicrophonesPage microphoneSystems={microphoneSystems} statusFor={statusFor} /> : activeTab === 'Kameras' ? <CamerasPage cameras={cameras} statusFor={statusFor} /> : activeTab === 'Videomischer' ? <VideoMixerPage switchers={switchers} statusFor={statusFor} /> : <Dashboard
+			{activeTab === 'Plugins' ? <PluginsPage plugins={plugins} settings={settings} onInstall={installPlugin} onUninstall={uninstallPlugin} busy={busy} /> : activeTab === 'Einstellungen' ? <SettingsPage settings={settings} plugins={plugins} updateDevice={updateDevice} updateOverview={updateOverview} updateGlobal={updateGlobal} addDevice={addDevice} removeDevice={removeDevice} statusFor={statusFor} onSave={saveSettings} busy={busy} dirty={settingsDirty} /> : activeTab === 'Szenen' ? <RulesPage settings={settings} plugins={plugins} status={status} saveRules={saveRules} busy={busy} draftRules={sceneDraftRules} setDraftRules={setSceneDraftRules} /> : activeTab === 'Mikrofone' ? <MicrophonesPage microphoneSystems={microphoneSystems} statusFor={statusFor} /> : activeTab === 'Kameras' ? <CamerasPage cameras={cameras} statusFor={statusFor} /> : activeTab === 'Videomischer' ? <VideoMixerPage switchers={switchers} cameras={cameras} statusFor={statusFor} /> : <Dashboard
 				activeTab={activeTab} setActiveTab={setActiveTab} automatic={automatic} onToggleAutomation={toggleAutomation} rules={rules}
 				cameras={cameras} microphoneSystems={microphoneSystems} switchers={switchers} statusFor={statusFor} onlineCameras={onlineCameras} onlineMxcw={onlineMxcw}
 				onConnect={connectDevices} busy={busy}

@@ -1,30 +1,137 @@
 import React from 'react';
-import { StatusPill, statusLabel } from './common.jsx';
+import { StatusPill } from './common.jsx';
 
 export default function Dashboard({ activeTab, setActiveTab, automatic, onToggleAutomation, rules, cameras, microphoneSystems, switchers, statusFor, onlineCameras, onlineMxcw, onConnect, busy }) {
-  const mxcw = microphoneSystems[0];
-  const mxcwStatus = mxcw ? statusFor(mxcw) : null;
-  const activeSpeakers = microphoneSystems.flatMap((system) => (statusFor(system).activeSpeakers || []).map((speaker) => ({ ...speaker, systemId: system.id, systemName: system.name })))
-    .sort((a, b) => a.activatedAt - b.activatedAt);
-  return <div className="page-wrap">
-    <section className="welcome-row"><div><div className="eyebrow">GERÄTEVERWALTUNG <span className="live-indicator"><i /> {onlineCameras || onlineMxcw ? 'VERBINDUNG GEPRÜFT' : 'BEREIT ZUR EINRICHTUNG'}</span></div><h1>{activeTab === 'Übersicht' ? 'Deine Steuerzentrale' : activeTab}</h1><p>Kameras, Shure MXCW und Verbindungsstatus verwalten.</p></div><div className="welcome-actions"><button className="button secondary" onClick={() => setActiveTab('Einstellungen')}>Geräte einrichten</button><button className="button primary" disabled={busy} onClick={onConnect}><span className="button-icon">↗</span>{busy ? 'Prüft …' : 'Verbindung testen'}</button></div></section>
-    <section className="stats-grid">
-      <article className="stat-card"><div className="stat-head">KAMERAS <span className="stat-icon blue">◎</span></div><div className="stat-value">{onlineCameras} <small>/ {cameras.length}</small></div><div className="stat-caption"><span className="status-pill muted">{onlineCameras ? 'Erreichbar' : 'Offline'}</span><span>Panasonic PTZ-Kameras</span></div></article>
-      <article className="stat-card"><div className="stat-head">SHURE MXCW <span className="stat-icon green">⌁</span></div><div className="stat-value">{onlineMxcw} <small>/ {microphoneSystems.length}</small></div><div className="stat-caption"><span className="status-pill muted">TCP 2202</span><span>Steuerverbindungen</span></div></article>
-      <article className="stat-card"><div className="stat-head">AUTOMATIK <span className="stat-icon amber">⏵</span></div><div className="stat-value word">{automatic ? 'Aktiv' : 'Pausiert'}</div><div className="stat-caption"><span className="status-pill muted">{automatic ? 'Bereit' : 'Manuell'}</span><span>{rules.filter((rule) => rule.enabled).length} aktive Regeln</span></div></article>
-    </section>
-    <section className="section-heading"><div><div className="eyebrow">TCP-ERREICHBARKEIT</div><h2>Deine Kameras <span className="count">{String(cameras.length).padStart(2, '0')}</span></h2></div><button className="text-button" onClick={() => setActiveTab('Einstellungen')}>Geräte bearbeiten <span>→</span></button></section>
-    {cameras.length ? <section className="camera-grid">{cameras.map((camera, index) => {
-      const cameraStatus = statusFor(camera);
-      return <article className="camera-card" key={camera.id}><div className="camera-visual"><div className="visual-grid" /><div className="camera-silhouette"><div className="lens" /><div className="body" /><div className="mount" /></div><span className="visual-label">{cameraStatus.state === 'reachable' ? 'IP-PORT ERREICHBAR' : 'KEIN VIDEOSIGNAL'}</span><span className="camera-tag">CAM {String(index + 1).padStart(2, '0')}</span></div><div className="camera-details"><div className="camera-title"><div><h3>{camera.name}</h3><p>{camera.model || 'Panasonic PTZ'}</p></div><StatusPill state={cameraStatus.state} /></div><div className="camera-meta"><span><small>IP-ADRESSE</small><b>{camera.host || 'Nicht konfiguriert'}</b></span><span><small>STEUERPORT</small><b>TCP {camera.port}</b></span></div><div className="camera-footer"><span><i className={`dot ${cameraStatus.state === 'reachable' ? 'green' : 'gray'}`} /> {cameraStatus.error || statusLabel(cameraStatus.state)}</span><button onClick={() => setActiveTab('Einstellungen')}>Konfigurieren <span>→</span></button></div></div></article>;
-    })}</section> : <section className="empty-list"><b>Noch keine Kameras eingerichtet</b><button onClick={() => setActiveTab('Einstellungen')}>Kamera hinzufügen →</button></section>}
-    <section className="section-heading switcher-heading"><div><div className="eyebrow">BLACKMAGIC DESIGN</div><h2>ATEM-Mischer <span className="count">{String(switchers.length).padStart(2, '0')}</span></h2></div><button className="text-button" onClick={() => setActiveTab('Einstellungen')}>Mischer bearbeiten <span>→</span></button></section>
-    {switchers.length ? <section className="switcher-grid">{switchers.map((device) => {
-      const deviceStatus = statusFor(device);
-      return <article className="switcher-card" key={device.id}><div className="switcher-icon">▣</div><div className="switcher-info"><strong>{device.name}</strong><small>{device.host || 'IP-Adresse nicht konfiguriert'} · UDP {device.port}</small><span>{deviceStatus.error || statusLabel(deviceStatus.state)}</span></div><StatusPill state={deviceStatus.state} /></article>;
-    })}</section> : <section className="empty-list"><b>Noch kein ATEM-Mischer eingerichtet</b><button onClick={() => setActiveTab('Einstellungen')}>ATEM hinzufügen →</button></section>}
-    <section className="bottom-grid"><article className="panel speaker-panel"><div className="panel-head"><div><div className="eyebrow">SHURE MXCW</div><h2>Mikrofon-Aktivität</h2></div>{mxcwStatus ? <StatusPill state={mxcwStatus.state} /> : <span className="status-pill muted">Nicht eingerichtet</span>}</div><div className={activeSpeakers.length ? 'speaker-activity-list' : 'empty-state'}>{activeSpeakers.length ? activeSpeakers.map((speaker, index) => { const isLatestKnown = speaker.activatedAt > 0 && index === activeSpeakers.length - 1; return <div className={`speaker-activity-row ${isLatestKnown ? 'current' : ''}`} key={`${speaker.systemId}-${speaker.seatNumber}`}><span className="speaker-seat">{speaker.seatNumber}</span><span className="speaker-identity"><b>{speaker.name}</b><small>{speaker.systemName}</small></span>{isLatestKnown && <em>LETZTER AKTIVER</em>}</div>; }) : <><div className="mic-orbit"><span>⌁</span></div><b>{mxcwStatus?.state === 'connected' ? 'Keine aktive Sprechstelle' : 'Warte auf Verbindung'}</b><p>{microphoneSystems.length > 1 ? `${microphoneSystems.length} MXCW-Systeme eingerichtet.` : mxcw ? 'Aktive Sprechstellen erscheinen hier.' : 'Füge in den Geräteeinstellungen ein MXCW-System hinzu.'}</p></>}</div><div className="panel-foot"><span>{mxcw?.host || 'MXCW nicht eingerichtet'}</span><b>TCP&nbsp; {mxcw?.port || 2202}</b></div></article>
-      <article className="panel automation-panel"><div className="panel-head"><div><div className="eyebrow">KAMERAFÜHRUNG</div><h2>Automatische Steuerung</h2></div><button className={`toggle ${automatic ? 'on' : ''}`} disabled={busy} onClick={onToggleAutomation} aria-label="Automatik umschalten"><i /></button></div><div className="automation-graphic"><div className="flow-node mic-node"><span>⌁</span><small>MIKROFON</small></div><div className="flow-line"><i /></div><div className="flow-rule"><span>✦</span><small>REGEL</small></div><div className="flow-line"><i /></div><div className="flow-node cam-node"><span>◎</span><small>KAMERA</small></div></div><div className="rule-summary"><span><b>{rules.filter((rule) => rule.enabled).length} aktive Regeln</b><small>{rules.length ? 'Bei Sprechstellen-Aktivierung' : 'Noch keine Regeln eingerichtet'}</small></span><button onClick={() => setActiveTab('Szenen')}>Regeln bearbeiten <span>→</span></button></div></article>
-    </section>
-  </div>;
+
+	return (
+		<div id="dashboard-page">
+			<section className="welcome-row">
+				<div>
+					<h2>Automatische Steuerung</h2>
+					<button className={`toggle ${automatic ? 'on' : ''}`} disabled={busy} onClick={onToggleAutomation} aria-label="Automatik umschalten"><i /></button>
+					<span>{rules.filter((rule) => rule.enabled).length} aktive Regeln</span>
+				</div>
+
+				<div>
+					<button className="button secondary" onClick={() => setActiveTab('Einstellungen')}>Geräte einrichten</button>
+					<button className="button primary" disabled={busy} onClick={onConnect}>
+						<span className="button-icon">↗</span>
+						{busy ? 'Prüft …' : 'Verbindung testen'}
+					</button>
+				</div>
+			</section>
+
+			<section>
+				<header className="section-header">
+					<div>
+						<h2>Mikrofonsysteme</h2>
+						<small>{onlineMxcw} / {microphoneSystems.length} erreichbar</small>
+					</div>
+					<button className="text-button" onClick={() => setActiveTab('Einstellungen')}>Mikrofone bearbeiten <span>→</span></button>
+				</header>
+
+				{microphoneSystems.length ? (
+					<div className="grid">
+						{microphoneSystems.map((system) => {
+							const systemStatus = statusFor(system);
+							const speakers = [...(systemStatus.activeSpeakers || [])].sort((a, b) => a.activatedAt - b.activatedAt)
+								.map((speaker) => [speaker.seatNumber, speaker.name].filter(Boolean).join(' '));
+							const detail = systemStatus.error || (speakers.length ? `Aktiv: ${speakers.join(', ')}` : systemStatus.state === 'connected' ? 'Keine aktive Sprechstelle' : '');
+							return (
+								<article className="switcher-card" key={system.id}>
+									<div className="switcher-icon">⌁</div>
+									<div className="switcher-info">
+										<strong>{system.name}</strong>
+										<small>{system.host ? `${system.host} · TCP ${system.port}` : 'IP-Adresse nicht konfiguriert'}</small>
+
+										{detail && (
+											<span title={detail}>{detail}</span>
+										)}
+									</div>
+
+									<StatusPill state={systemStatus.state} />
+								</article>);
+						})}
+					</div>
+				) : (
+					<div className="empty-list">
+						<b>Noch kein Mikrofonsystem eingerichtet</b>
+						<button onClick={() => setActiveTab('Einstellungen')}>Mikrofonsystem hinzufügen →</button>
+					</div>
+				)}
+			</section>
+
+			<section>
+				<header className="section-header">
+					<div>
+						<h2>Kameras</h2>
+						<small>{onlineCameras} / {cameras.length} erreichbar</small>
+					</div>
+					<button className="text-button" onClick={() => setActiveTab('Einstellungen')}>Geräte bearbeiten <span>→</span></button>
+				</header>
+
+				{cameras.length ? (
+					<div className="switcher-grid">
+						{cameras.map((camera) => {
+							const cameraStatus = statusFor(camera);
+							return (
+								<article className="switcher-card" key={camera.id}>
+									<div className="switcher-icon">◉</div>
+									<div className="switcher-info">
+										<strong>{camera.name}</strong>
+										<small>{camera.model || 'Panasonic PTZ'} · {camera.host || 'IP-Adresse nicht konfiguriert'}</small>
+
+										{cameraStatus.error && <span>{cameraStatus.error}</span>}
+									</div>
+									<StatusPill state={cameraStatus.state} />
+								</article>
+							);
+						})}
+					</div>
+				) : (
+					<div className="empty-list">
+						<b>Noch keine Kameras eingerichtet</b>
+						<button onClick={() => setActiveTab('Einstellungen')}>Kamera hinzufügen →</button>
+					</div>
+				)}
+
+			</section>
+
+			<section>
+				<header className="section-header">
+					<div>
+						<h2>Videomischer</h2>
+						<button className="text-button" onClick={() => setActiveTab('Einstellungen')}>Mischer bearbeiten <span>→</span></button>
+					</div>
+				</header>
+
+				{switchers.length ? (
+					<div className="switcher-grid">
+						{switchers.map((device) => {
+							const deviceStatus = statusFor(device);
+							return (
+								<article className="switcher-card" key={device.id}>
+									<div className="switcher-icon">▣</div>
+									<div className="switcher-info">
+										<strong>{device.name}</strong>
+										<small>{device.hostless ? `NDI-Output · ${device.outputName}` : `${device.host || 'IP-Adresse nicht konfiguriert'} · UDP ${device.port}`}</small>
+
+										{deviceStatus.error && (
+											<span>{deviceStatus.error}</span>)}
+									</div>
+
+									<StatusPill state={deviceStatus.state} />
+								</article>
+							);
+						})}
+					</div>
+				) : (
+					<div className="empty-list">
+						<b>Noch kein Videomischer eingerichtet</b>
+						<button onClick={() => setActiveTab('Einstellungen')}>Mischer hinzufügen →</button>
+					</div>
+				)}
+			</section>
+		</div>
+	);
 }

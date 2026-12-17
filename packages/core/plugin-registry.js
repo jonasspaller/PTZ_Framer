@@ -1,6 +1,7 @@
 const { PanasonicCameraAdapter } = require('../adapters/panasonic-camera');
 const { ShureMxcwAdapter } = require('../adapters/shure-mxcw');
 const { BlackmagicAtemAdapter } = require('../adapters/blackmagic-atem');
+const { NdiVirtualMixerAdapter } = require('../adapters/ndi-virtual-mixer');
 
 const pluginDefinitions = [
 	{
@@ -44,6 +45,21 @@ const pluginDefinitions = [
 			settingsFields: [{ key: 'inputCount', label: 'Program-Eingänge', type: 'select', options: [{ value: 4, label: '4 Eingänge' }, { value: 8, label: '8 Eingänge' }] }]
 		}],
 		createAdapter: (device, context) => new BlackmagicAtemAdapter(device.name, context.onProgramInputChange)
+	},
+	{
+		id: 'org.jonasspaller.ptz_framer.ndi-virtual-mixer',
+		apiVersion: 1,
+		name: 'Virtueller NDI-Videomischer',
+		version: '1.0.0',
+		description: 'Empfängt die NDI-Streams zugewiesener Kameras und gibt die gewählte Kamera als eigene NDI-Quelle aus.',
+		devices: [{
+			type: 'ndi-virtual-mixer', label: 'Virtueller NDI-Mischer', category: 'video-mixer', defaultPort: 0, hostless: true,
+			capabilities: ['mixer.program-input'],
+			settingsFields: [{ key: 'outputName', label: 'NDI-Output-Name', type: 'text', defaultValue: 'PTZ_Framer Program' }]
+		}],
+		createAdapter: (device, context) => new NdiVirtualMixerAdapter(device.name, {
+			libraryDir: context.ndiLibraryDir, onProgramInputChange: context.onProgramInputChange
+		})
 	}
 ];
 

@@ -19,6 +19,8 @@ const DEFAULT_SETTINGS = {
 
 function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || path.join(process.cwd(), 'data', 'settings.json'), ndiLibraryDir = '' } = {}) {
 	const adapters = new Map();
+	// Entfernte Geräte, deren Adapter noch trennt. Beim Beenden muss auch auf sie gewartet werden (NDI-Worker).
+	const removals = new Set();
 	let activationSequence = 0;
 	const tcpServer = new AutomationTcpServer();
 	let settings = structuredClone(DEFAULT_SETTINGS);
@@ -69,6 +71,7 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 				id,
 				type: device.type,
 				pluginId: typeDefinition.pluginId,
+				...(typeDefinition.hostless ? { hostless: true } : {}),
 				category: typeDefinition.category,
 				typeLabel: typeDefinition.label,
 				pluginName: getPlugin(typeDefinition.pluginId)?.name || typeDefinition.label,
@@ -86,6 +89,13 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 				} : {}),
 			}];
 		});
+		// Virtuelle Mischer haben genau so viele Eingänge wie zugewiesene Kameras. Muss vor der Routen-Prüfung stehen.
+		for (const mixer of normalizedDevices.filter((device) => device.type === 'ndi-virtual-mixer')) {
+			const assigned = normalizedDevices.filter((device) => device.switcherId === mixer.id
+				&& getDeviceType(device.type)?.capabilities.includes('camera.ndi'));
+			assigned.forEach((camera, index) => { camera.inputNumber = index + 1; });
+			mixer.inputCount = assigned.length;
+		}
 		const legacyOverview = input.overview || {};
 		for (const camera of normalizedDevices.filter((device) => getDeviceType(device.type)?.category === 'camera')) {
 			const legacyRuleRoutes = (Array.isArray(input.rules) ? input.rules : [])
@@ -152,6 +162,7 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 	function createAdapter(device) {
 		return createPluginAdapter(device, {
 			nextActivationSequence: () => ++activationSequence,
+			ndiLibraryDir,
 			onProgramInputChange: () => {
 			syncCameraTallies().catch((error) => console.error('Kamera-Tally konnte nicht aktualisiert werden:', error.message));
 			}
@@ -162,7 +173,8 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		for (const [id, adapter] of adapters) {
 			const config = settings.devices.find((device) => device.id === id);
 			if (!config || adapter.deviceType !== config.type) {
-				adapter.disconnect();
+				const removal = Promise.resolve(adapter.disconnect()).catch(() => {}).finally(() => removals.delete(removal));
+				removals.add(removal);
 				adapters.delete(id);
 			}
 		}
@@ -192,6 +204,31 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 			}
 			if (typeof adapter.updateConfig === 'function') adapter.updateConfig(structuredClone(device));
 		}
+		// Erst nachdem alle Kamera-Adapter existieren: Mischer fragen sie beim Start nach ihrer NDI-Quelle.
+		for (const device of settings.devices) {
+			const adapter = adapters.get(device.id);
+			if (typeof adapter.setInputs === 'function') adapter.setInputs(mixerInputs(device.id), settings.overview?.cameraId || '');
+		}
+	}
+
+	function mixerInputs(mixerId) {
+		return settings.devices
+			.filter((device) => device.switcherId === mixerId && device.inputNumber && getDeviceType(device.type)?.capabilities.includes('camera.ndi'))
+			.sort((a, b) => a.inputNumber - b.inputNumber)
+			.map((camera) => ({
+				id: camera.id,
+				host: camera.host,
+				async resolve() {
+					if (!camera.host) return null;
+					let hints = ndiHints.get(camera.id);
+					if (hints?.host !== camera.host) {
+						await getCameraNdiStatus(camera.id);
+						hints = ndiHints.get(camera.id);
+					}
+					const variant = hints?.variants?.[0];
+					return { sourceName: variant?.sourceName, groups: variant?.groupName };
+				}
+			}));
 	}
 
 	async function syncCameraTallies() {
@@ -200,7 +237,9 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 			for (const camera of settings.devices.filter((device) => getDeviceType(device.type)?.capabilities.includes('camera.tally') && device.switcherId && device.inputNumber)) {
 				const switcher = adapters.get(camera.switcherId);
 				const status = switcher?.getStatus();
-				if (status?.state === 'connected' && status.programInput === camera.inputNumber) activeCameraIds.add(camera.id);
+				// Virtuelle Mischer melden das tatsächlich gesendete Bild, das bei Signalverlust vom Program abweicht.
+				const onAirInput = status && 'onAirInput' in status ? status.onAirInput : status?.programInput;
+				if (status?.state === 'connected' && onAirInput === camera.inputNumber) activeCameraIds.add(camera.id);
 			}
 		}
 		const updates = settings.devices.filter((device) => getDeviceType(device.type)?.capabilities.includes('camera.tally'))
@@ -223,7 +262,7 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 			await Promise.all(settings.devices.map(async (device) => {
 				const adapter = adapters.get(device.id);
 				if (!adapter) return;
-				if (!device.host) {
+				if (!device.host && !device.hostless) {
 					adapter.state = 'disconnected';
 					adapter.error = '';
 					return;
@@ -237,7 +276,7 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 				}
 			}));
 		} finally {
-			const configuredDevices = settings.devices.filter((device) => String(device.host || '').trim());
+			const configuredDevices = settings.devices.filter((device) => device.hostless ? device.inputCount > 0 : String(device.host || '').trim());
 			const success = configuredDevices.every((device) => {
 				const state = adapters.get(device.id)?.getStatus().state;
 				return ['reachable', 'connected'].includes(state);
@@ -600,7 +639,7 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		loadSettingsOnce();
 		const switcher = settings.devices.find((device) => device.id === switcherId
 			&& getDeviceType(device.type)?.capabilities.includes('mixer.program-input'));
-		if (!switcher) throw new Error('Der ausgewählte ATEM-Mischer wurde nicht gefunden.');
+		if (!switcher) throw new Error('Der ausgewählte Videomischer wurde nicht gefunden.');
 		return adapters.get(switcher.id).changeProgramInput(inputNumber);
 	}
 
@@ -641,7 +680,7 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 			currentAppliedTargetKey = null;
 			latestExecutionId += 1;
 			executingTarget = null;
-			await Promise.all([...adapters.values()].map((adapter) => adapter.disconnect()));
+			await Promise.all([...removals, ...[...adapters.values()].map((adapter) => adapter.disconnect())]);
 			await tcpServer.stop();
 		}
 	};

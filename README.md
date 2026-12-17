@@ -64,6 +64,18 @@ When running from source, download the runtime once with `npm run fetch:ndi`. Th
 
 The Docker build (`docker compose build`) downloads the runtime automatically and thereby also accepts the NDI SDK license agreement.
 
+### Virtual NDI video mixer
+
+The plugin "Virtueller NDI-Videomischer" acts like a simple video switcher without any hardware. Add the mixer, assign cameras to it in the settings, and PTZ_Framer publishes the selected camera as a new NDI source (default name `PTZ_Framer Program`).
+
+- One input per assigned camera, numbered in device order. Switching happens through rules or on the video mixer page.
+- Hard cuts only, no audio.
+- If the program camera delivers no video for 2 seconds, the overview camera is sent instead. If that has no video either, or is not assigned to the mixer, the output is black.
+- The output starts with the app and is full-bandwidth NDI (over 100 Mbit/s at 1080p). All inputs stay connected, so CPU and network load grow with the number of cameras. Resolution and frame rate follow the camera on air.
+
+- Receivers connect to PTZ_Framer, so the firewall must allow incoming connections for the app. Windows and macOS may ask when the output starts for the first time.
+- In Docker, the output is only visible on the network with `network_mode: host`. The default bridge network blocks NDI discovery and the dynamic NDI ports.
+
 NDI® is a registered trademark of Vizrt NDI AB. More information: https://ndi.video
 
 ## External control
