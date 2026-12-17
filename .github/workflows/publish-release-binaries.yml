@@ -59,6 +59,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Erst aktivieren (Repository-Variable NDI_BUNDLE=true), wenn NDI-Lizenz, EULA und Codec-Lizenzen geprüft sind.
+      - name: NDI Runtime laden
+        if: vars.NDI_BUNDLE == 'true'
+        run: npm run fetch:ndi
+
       - name: Build and publish
         run: npm run ${{ matrix.script }}
         env:

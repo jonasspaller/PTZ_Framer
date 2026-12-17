@@ -20,6 +20,7 @@
 		"publish:win": "npm run build && electron-builder --win nsis --x64 --publish always",
 		"package:linux": "npm run build && electron-builder --linux deb rpm --x64",
 		"publish:linux": "npm run build && electron-builder --linux deb rpm --x64 --publish always",
+		"fetch:ndi": "node scripts/fetch-ndi.js",
 		"docker:build": "docker compose build",
 		"docker:up": "docker compose up -d --build",
 		"docker:down": "docker compose down"
@@ -28,6 +29,8 @@
 		"@vitejs/plugin-react": "6.3.0",
 		"atem-connection": "3.11.1",
 		"electron-updater": "^6.8.11",
+		"jpeg-js": "0.4.4",
+		"koffi": "2.16.3",
 		"react": "19.3.1",
 		"react-dom": "19.3.1",
 		"vite": "8.4.0"
@@ -60,13 +63,22 @@
 			"package.json"
 		],
 		"win": {
-			"target": "nsis"
+			"target": "nsis",
+			"extraResources": [
+				{ "from": "vendor/ndi/win32-x64", "to": "ndi" }
+			]
 		},
 		"nsis": {
 			"oneClick": false,
 			"allowToChangeInstallationDirectory": true
 		},
+		"deb": {
+			"recommends": ["libappindicator3-1", "libavahi-client3"]
+		},
 		"linux": {
+			"extraResources": [
+				{ "from": "vendor/ndi/linux-x64", "to": "ndi" }
+			],
 			"category": "AudioVideo",
 			"maintainer": "Jonas Spaller <ptzframer@josp.io>"
 		}

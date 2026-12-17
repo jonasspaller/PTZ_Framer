@@ -38,6 +38,18 @@ const browserApi = {
   controlCamera: (cameraId, action, value) => request(
     `/api/cameras/${encodeURIComponent(cameraId)}/control`, 'POST', { action, value }
   ),
+  getCameraNdiStatus: (cameraId) => request(`/api/cameras/${encodeURIComponent(cameraId)}/ndi`),
+  getCameraNdiFrame: async (cameraId, after) => {
+    const response = await fetch(`/api/cameras/${encodeURIComponent(cameraId)}/ndi/frame?after=${after}`, {
+      headers: browserCredentials ? { authorization: `Basic ${browserCredentials}` } : {}
+    });
+    if (response.status === 204) return null;
+    if (!response.ok) {
+      const result = await response.json().catch(() => ({}));
+      throw new Error(result.error || `API request failed (${response.status}).`);
+    }
+    return { seq: Number(response.headers.get('x-frame-seq')), data: await response.arrayBuffer() };
+  },
   setAtemProgramInput: (switcherId, inputNumber) => request(
     `/api/atem/${encodeURIComponent(switcherId)}/program`, 'POST', { inputNumber }
   ),

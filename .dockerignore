@@ -10,3 +10,4 @@ dist
 apps/web/dist
 data
 npm-debug.log
+vendor/

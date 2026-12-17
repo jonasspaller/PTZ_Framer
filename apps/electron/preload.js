@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('ptzControl', {
   controlCamera: (cameraId, action, value) => ipcRenderer.invoke('api:request', {
     path: `/api/cameras/${encodeURIComponent(cameraId)}/control`, method: 'POST', body: { action, value }
   }),
+  getCameraNdiStatus: (cameraId) => ipcRenderer.invoke('api:request', { path: `/api/cameras/${encodeURIComponent(cameraId)}/ndi` }),
+  getCameraNdiFrame: (cameraId, after) => ipcRenderer.invoke('api:ndi-frame', { cameraId, after }),
   setAtemProgramInput: (switcherId, inputNumber) => ipcRenderer.invoke('api:request', {
     path: `/api/atem/${encodeURIComponent(switcherId)}/program`, method: 'POST', body: { inputNumber }
   })

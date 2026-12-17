@@ -104,6 +104,13 @@ function createHttpServer({ deviceService, host = '127.0.0.1', port = 3000, stat
         const [resource, id, action, parameter] = segments;
         let result;
 
+        if (request.method === 'GET' && resource === 'cameras' && action === 'ndi' && parameter === 'frame' && segments.length === 4) {
+          const frame = await deviceService.getCameraNdiFrame(id, Number(url.searchParams.get('after')) || 0);
+          if (!frame) return response.writeHead(204, { 'cache-control': 'no-store' }).end();
+          response.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store', 'x-frame-seq': String(frame.seq) });
+          return response.end(frame.data);
+        }
+
         if (request.method === 'GET' && resource === 'status' && segments.length === 1) result = deviceService.getStatus();
         else if (request.method === 'GET' && resource === 'settings' && segments.length === 1) result = deviceService.getSettings();
         else if (request.method === 'GET' && resource === 'plugins' && segments.length === 1) result = deviceService.getPlugins();
@@ -115,6 +122,7 @@ function createHttpServer({ deviceService, host = '127.0.0.1', port = 3000, stat
           if (typeof body.enabled !== 'boolean') throw Object.assign(new Error('enabled must be a boolean.'), { statusCode: 400 });
           result = deviceService.setAutomationEnabled(body.enabled);
         }
+        else if (request.method === 'GET' && resource === 'cameras' && action === 'ndi' && segments.length === 3) result = await deviceService.getCameraNdiStatus(id);
         else if (request.method === 'POST' && resource === 'connect' && segments.length === 1) result = await deviceService.connect();
         else if (request.method === 'PUT' && resource === 'microphones' && action === 'seats' && parameter && segments.length === 4) {
           const body = await readJson(request);
@@ -184,7 +192,11 @@ function createHttpServer({ deviceService, host = '127.0.0.1', port = 3000, stat
       }
       eventClients.clear();
       if (!server.listening) return;
-      await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+      await new Promise((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+        // The NDI preview polls continuously over keep-alive; without this, close() would never finish.
+        server.closeAllConnections();
+      });
     }
   };
 }

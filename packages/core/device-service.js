@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const { createNdiStreams } = require('./ndi-stream');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { AutomationTcpServer } = require('../adapters/automation-tcp-server');
@@ -16,7 +17,7 @@ const DEFAULT_SETTINGS = {
 	overview: null
 };
 
-function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || path.join(process.cwd(), 'data', 'settings.json') } = {}) {
+function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || path.join(process.cwd(), 'data', 'settings.json'), ndiLibraryDir = '' } = {}) {
 	const adapters = new Map();
 	let activationSequence = 0;
 	const tcpServer = new AutomationTcpServer();
@@ -557,6 +558,9 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		return adapter.setSpeakerStatus(seatNumber, Boolean(active));
 	}
 
+	const ndiStreams = createNdiStreams({ libraryDir: ndiLibraryDir });
+	const ndiHints = new Map();
+
 	function controlCamera(cameraId, action, preset) {
 		loadSettingsOnce();
 		const camera = settings.devices.find((device) => device.id === cameraId
@@ -566,6 +570,30 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		if (action === 'recallPreset') return adapter.recallPreset(preset);
 		if (action === 'savePreset') return adapter.savePreset(preset);
 		return adapter.control(action);
+	}
+
+	function findNdiCamera(cameraId) {
+		loadSettingsOnce();
+		const camera = settings.devices.find((device) => device.id === cameraId
+			&& getDeviceType(device.type)?.capabilities.includes('camera.ndi'));
+		if (!camera) throw Object.assign(new Error('Die ausgewählte Kamera wurde nicht gefunden.'), { statusCode: 404 });
+		return camera;
+	}
+
+	async function getCameraNdiStatus(cameraId) {
+		const camera = findNdiCamera(cameraId);
+		const status = await adapters.get(camera.id).checkNdiSupport();
+		ndiHints.set(camera.id, { host: camera.host, variants: status.variants });
+		return status;
+	}
+
+	function getCameraNdiFrame(cameraId, after) {
+		const camera = findNdiCamera(cameraId);
+		if (!camera.host) throw new Error('IP-Adresse fehlt.');
+		const hints = ndiHints.get(camera.id);
+		const variants = hints?.host === camera.host ? hints.variants : [];
+		const variant = variants[0];
+		return ndiStreams.getFrame(camera.id, { host: camera.host, sourceName: variant?.sourceName, groups: variant?.groupName }, after);
 	}
 
 	function setAtemProgramInput(switcherId, inputNumber) {
@@ -585,6 +613,8 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		setAutomationEnabled,
 		setMicrophoneStatus,
 		controlCamera,
+		getCameraNdiStatus,
+		getCameraNdiFrame,
 		setAtemProgramInput,
 		getStatus: getStatusSnapshot,
 		async connect() {
@@ -606,6 +636,7 @@ function createDeviceService({ settingsFile = process.env.PTZ_SETTINGS_FILE || p
 		async disconnect() {
 			clearInterval(connectionMonitor);
 			connectionMonitor = null;
+			await ndiStreams.stopAll();
 			clearPendingSpeaker();
 			currentAppliedTargetKey = null;
 			latestExecutionId += 1;

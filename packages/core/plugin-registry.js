@@ -11,7 +11,7 @@ const pluginDefinitions = [
 		description: 'Steuert Panasonic PTZ-Kameras über die IP-CGI-Schnittstelle.',
 		devices: [{
 			type: 'panasonic-ptz', label: 'Panasonic PTZ', category: 'camera', defaultPort: 80,
-			capabilities: ['camera.preset.recall', 'camera.preset.save', 'camera.ptz', 'camera.tally'],
+			capabilities: ['camera.preset.recall', 'camera.preset.save', 'camera.ptz', 'camera.tally', 'camera.ndi'],
 			settingsFields: [
 				{ key: 'model', label: 'Kameramodell', type: 'text', defaultValue: 'AW-UE80', placeholder: 'z. B. AW-HW40, AW-UE150, AW-UE80' },
 				{ key: 'username', label: 'Benutzername', type: 'text', autocomplete: 'username' },

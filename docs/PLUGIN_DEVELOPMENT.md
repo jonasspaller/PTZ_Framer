@@ -105,6 +105,7 @@ Die Kategorie legt fest, wo ein Gerät in der Oberfläche erscheint. Fähigkeite
 | `camera` | `camera.preset.save` | `savePreset(preset)`. |
 | `camera` | `camera.ptz` | `control(action)`. Die eingebaute Kameraseite sendet unter anderem `panLeft`, `panRight`, `stopPan`, `tiltUp`, `tiltDown`, `stopTilt`, `zoomWide`, `zoomTele`, `stopZoom`, Fokusaktionen, `autofocusOn`, `autofocusOff` und `stopAll`. |
 | `camera` | `camera.tally` | `setTally(active)`. Die globale Tally-Option folgt dem Program-Eingang eines zugeordneten Videomischers. |
+| `camera` | `camera.ndi` | `checkNdiSupport()`. Liefert `{ supported, active, streamMode, variants, reason }`; `supported` und `active` sind `null`, wenn nicht feststellbar. |
 | `microphone-system` | `microphone.active-speakers` | Adapter muss `speaker-change`-Ereignisse ausgeben und `getStatus().activeSpeakers` bereitstellen. Jedes aktive Mikrofon enthält mindestens `seatNumber`, `name` und `activatedAt`. Außerdem ruft die Mikrofonseite derzeit `setSpeakerStatus(seatNumber, active)` zum Deaktivieren auf. |
 | `video-mixer` | `mixer.program-input` | `changeProgramInput(inputNumber)` sowie `getStatus().programInput`. Die Kamera-Zuordnung verwendet `switcherId` und `inputNumber`. |
 | `video-mixer` | `mixer.preview-input` | `getStatus().previewInput`; die Oberfläche markiert damit den Preview-Eingang. |

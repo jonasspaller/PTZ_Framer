@@ -886,3 +886,13 @@ h1 span {
     color: #ef9999;
     font-size: 10px
 }
+
+.camera-ndi { display: grid; gap: 8px; margin: 14px 0; }
+.camera-ndi-screen { width: 100%; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 10px; background: #000; color: #8b98a5; font-size: 13px; text-align: center; }
+.camera-ndi-screen img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.camera-ndi-screen span { padding: 16px; }
+.camera-ndi-screen span.error { color: #ff8f8f; }
+.camera-ndi-actions { display: flex; gap: 8px; align-items: center; }
+.camera-ndi-attribution { margin: -6px 0 12px; color: #5f6e78; font-size: 9px; text-align: right; }
+.camera-ndi-attribution a { color: inherit; }
+.camera-ndi-actions button { padding: 8px 12px; border: 1px solid rgba(139, 152, 165, .35); border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }

@@ -1,10 +1,16 @@
-const { app, BrowserWindow, ipcMain, Menu, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, dialog, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('node:path');
 const { createDeviceService } = require('../../packages/core/device-service');
 const { createHttpServer } = require('../server/http-server');
 
-const deviceService = createDeviceService({ settingsFile: path.join(app.getPath('userData'), 'settings.json') });
+const deviceService = createDeviceService({
+	settingsFile: path.join(app.getPath('userData'), 'settings.json'),
+	ndiLibraryDir: app.isPackaged
+		? path.join(process.resourcesPath, 'ndi')
+		: path.join(__dirname, '..', '..', 'vendor', 'ndi', `${process.platform}-${process.arch}`)
+});
+app.setAboutPanelOptions({ copyright: 'NDI® is a registered trademark of Vizrt NDI AB · https://ndi.video' });
 const apiServer = createHttpServer({
 	deviceService,
 	host: '127.0.0.1',
@@ -112,6 +118,17 @@ ipcMain.handle('api:request', async (_event, { path: requestPath, method = 'GET'
 	return payload;
 });
 
+ipcMain.handle('api:ndi-frame', async (_event, { cameraId, after } = {}) => {
+	if (!apiOrigin) throw new Error('Invalid API request.');
+	const response = await fetch(`${apiOrigin}/api/cameras/${encodeURIComponent(cameraId)}/ndi/frame?after=${Number(after) || 0}`);
+	if (response.status === 204) return null;
+	if (!response.ok) {
+		const payload = await response.json().catch(() => ({}));
+		throw new Error(payload.error || `API request failed (${response.status}).`);
+	}
+	return { seq: Number(response.headers.get('x-frame-seq')), data: await response.arrayBuffer() };
+});
+
 function createWindow() {
 	const window = new BrowserWindow({
 		width: 1440,
@@ -126,6 +143,11 @@ function createWindow() {
 			nodeIntegration: false,
 			sandbox: true
 		}
+	});
+
+	window.webContents.setWindowOpenHandler(({ url }) => {
+		if (url === 'https://ndi.video/') shell.openExternal(url);
+		return { action: 'deny' };
 	});
 
 	if (!app.isPackaged) {

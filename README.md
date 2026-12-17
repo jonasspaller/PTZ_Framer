@@ -50,6 +50,22 @@ If you use one camera for an overview you can configure PTZ_Framer to switch bac
 
 If you only use one camera and one microphone system you can auto-assign rules. You just define how many mics you have and the software create rules like "Microphone 1 calls cam-preset 1", "microphone 2 calls cam-preset 2", and so on.
 
+## NDI preview
+
+The camera control page can show a live NDI preview (about 10 fps, max. 640 px wide, no audio) of cameras whose streaming mode is set to NDI or NDI|HX.
+
+The preview needs the NDI runtime on the machine that runs PTZ_Framer (the server, when using the web interface). PTZ_Framer looks for it in this order:
+
+1. `PTZ_NDI_LIB` (optional, full path to the library file)
+2. the bundled runtime: `resources/ndi` in packaged apps, `vendor/ndi/<platform>-<arch>` when running from source
+3. `NDI_RUNTIME_DIR_V6`, `NDI_RUNTIME_DIR_V5` and the default install locations
+
+When running from source, download the runtime once with `npm run fetch:ndi`. This accepts the NDI SDK license agreement. On Windows, the script runs the SDK installer silently and needs administrator rights.
+
+The Docker build (`docker compose build`) downloads the runtime automatically and thereby also accepts the NDI SDK license agreement.
+
+NDI® is a registered trademark of Vizrt NDI AB. More information: https://ndi.video
+
 ## External control
 
 PTZ_Framer listens on TCP port 9999 by default. The TCP Server controls the global scene automation state and can run manual connection tests while leaving manual camera and mixer controls available.

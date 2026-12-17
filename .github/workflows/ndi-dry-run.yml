@@ -1,0 +1,76 @@
+# Prüft Download, Entpacken und Bündelung der NDI Runtime. Fasst keine Releases an.
+name: NDI dry run
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "ci/ndi-dry-run"
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: --win dir --x64
+            resources: release/win-unpacked/resources/ndi
+          - os: ubuntu-latest
+            target: --linux dir --x64
+            resources: release/linux-unpacked/resources/ndi
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+
+      - name: NDI SDK laden und Bibliothek testweise laden
+        run: npm run fetch:ndi
+
+      - name: Abhängigkeiten anzeigen
+        if: runner.os == 'Linux'
+        run: |
+          ldd vendor/ndi/linux-x64/libndi.so.6
+          strings vendor/ndi/linux-x64/libndi.so.6 | grep -i avahi || true
+
+      - name: Abhängigkeiten anzeigen (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dumpbin = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find "VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
+          & $dumpbin /dependents vendor\ndi\win32-x64\Processing.NDI.Lib.x64.dll
+
+      - name: App ungepackt bauen
+        run: |
+          npm run build
+          npx electron-builder ${{ matrix.target }} --publish never
+
+      - name: Gebündelte Bibliothek aus dem App-Ordner laden
+        shell: bash
+        run: |
+          ls -la "${{ matrix.resources }}"
+          node -e '
+            const fs = require("fs"), path = require("path"), dir = path.resolve(process.argv[1]);
+            const file = fs.readdirSync(dir).find((name) => /\.(dll|so\.6)$/i.test(name));
+            console.log(require("koffi").load(path.join(dir, file)).func("const char *NDIlib_version()")());
+          ' "${{ matrix.resources }}"
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t ptz_framer:dry-run .
+      - name: NDI Runtime im Image laden
+        run: |
+          docker run --rm ptz_framer:dry-run node -e '
+            console.log(require("koffi").load("/app/vendor/ndi/linux-x64/libndi.so.6").func("const char *NDIlib_version()")());
+          '

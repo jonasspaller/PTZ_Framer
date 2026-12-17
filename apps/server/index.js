@@ -3,7 +3,8 @@ const { createDeviceService } = require('../../packages/core/device-service');
 const { createHttpServer } = require('./http-server');
 
 const deviceService = createDeviceService({
-  settingsFile: process.env.PTZ_SETTINGS_FILE || path.join(process.cwd(), 'data', 'settings.json')
+  settingsFile: process.env.PTZ_SETTINGS_FILE || path.join(process.cwd(), 'data', 'settings.json'),
+  ndiLibraryDir: path.join(__dirname, '..', '..', 'vendor', 'ndi', `${process.platform}-${process.arch}`)
 });
 const apiServer = createHttpServer({
   deviceService,

@@ -40,6 +40,15 @@ function digestAuthorization(challenge, username, password, method, path) {
 	return `Digest ${fields.join(', ')}`;
 }
 
+function parseKeyValueResponse(body) {
+	const values = {};
+	for (const line of String(body).split(/\r?\n/)) {
+		const match = /^\s*([a-z0-9_]+)\s*=\s*(.*?)\s*$/i.exec(line);
+		if (match) values[match[1].toLowerCase()] = match[2];
+	}
+	return values;
+}
+
 class PanasonicCameraAdapter {
 	constructor(name, model = 'AW-UE80') {
 		this.name = name;
@@ -141,9 +150,12 @@ class PanasonicCameraAdapter {
 	}
 
 	sendCgi(endpoint, command, expectedResponse = null) {
+		return this.requestPath(`/cgi-bin/${endpoint}?cmd=${encodeURIComponent(command)}&res=1`, expectedResponse);
+	}
+
+	requestPath(requestPath, expectedResponse = null) {
 		const execute = async () => {
 			if (!this.host) throw new Error(`${this.name}: Kamera-IP-Adresse fehlt.`);
-			const requestPath = `/cgi-bin/${endpoint}?cmd=${encodeURIComponent(command)}&res=1`;
 			const client = this.protocol === 'https' ? https : http;
 			const request = (authorization = '') => new Promise((resolve, reject) => {
 				const req = client.request({
@@ -179,7 +191,9 @@ class PanasonicCameraAdapter {
 			}
 
 			if (result.statusCode === 401) throw new Error(`${this.name}: Anmeldung fehlgeschlagen (HTTP 401).`);
-			if (result.statusCode < 200 || result.statusCode >= 300) throw new Error(`${this.name}: Kamerabefehl fehlgeschlagen (HTTP ${result.statusCode}).`);
+			if (result.statusCode < 200 || result.statusCode >= 300) {
+				throw Object.assign(new Error(`${this.name}: Kamerabefehl fehlgeschlagen (HTTP ${result.statusCode}).`), { statusCode: result.statusCode });
+			}
 			if (expectedResponse && !expectedResponse.test(result.body)) {
 				throw new Error(`${this.name}: Unerwartete Kameraantwort: ${result.body.slice(0, 120) || '(leer)'}`);
 			}
@@ -189,6 +203,72 @@ class PanasonicCameraAdapter {
 		const queued = this.commandQueue.then(execute, execute);
 		this.commandQueue = queued.catch(() => { });
 		return queued;
+	}
+
+	/**
+	 * Prüft per Web-CGI, ob die Kamera NDI bereitstellen kann. Wirft bei Kamera- oder Netzwerkfehlern nicht.
+	 *
+	 * `supported`: true = NDI-Endpunkte vorhanden oder NDI-Modus aktiv, false = weder Endpunkte noch Streaming-Modus abfragbar (HTTP 404), null = nicht feststellbar.
+	 * `active`: true = NDI ist der aktuelle Streaming-Modus, null = Modus nicht lesbar.
+	 * Panasonic dokumentiert keine Abfrage für den Lizenzstatus. Nur `active: true` belegt eine nutzbare Lizenz.
+	 */
+	async checkNdiSupport() {
+		const result = { supported: null, active: null, streamMode: '', variants: [], reason: '' };
+		const endpoints = [
+			{ variant: 'ndi', path: '/cgi-bin/get_ndi_info' },
+			{ variant: 'ndi_hx_v2', path: '/cgi-bin/get_ndi_hx_info' }
+		];
+		let notFound = 0;
+		for (const { variant, path } of endpoints) {
+			try {
+				const values = parseKeyValueResponse(await this.requestPath(path));
+				if ('source_name' in values || 'unicast_protocol' in values) {
+					result.variants.push({ type: variant, sourceName: values.source_name || '', groupName: values.group_uses === '1' ? values.group_name || '' : '' });
+				} else {
+					result.reason = `${this.name}: Unerwartete Antwort von ${path}.`;
+				}
+			} catch (error) {
+				if (!error.statusCode) {
+					// Netzwerk- oder Anmeldefehler: nicht weiter prüfen, sonst blockiert die Befehlswarteschlange die PTZ-Steuerung.
+					result.reason = error.message;
+					return result;
+				}
+				if (error.statusCode === 404) notFound += 1;
+				else result.reason = error.message;
+			}
+		}
+
+		// Spezifikation und Firmware weichen voneinander ab: dokumentiert ist "strean_mode=ndi_hx_v2",
+		// eine AW-UE80 antwortet mit "priority_mode=ndi_hx" und kennt die get_ndi_*-Endpunkte gar nicht (404).
+		for (const path of ['/cgi-bin/get_priority_mode', '/cgi-bin/get_stream_mode']) {
+			try {
+				const values = parseKeyValueResponse(await this.requestPath(path));
+				const mode = (values.priority_mode || values.strean_mode || values.stream_mode || values.mode || '').toLowerCase();
+				if (!mode) continue;
+				result.streamMode = mode;
+				result.active = /^ndi(_|$)/.test(mode);
+				break;
+			} catch (error) {
+				if (error.statusCode !== 404) {
+					result.reason = error.message;
+					return result;
+				}
+			}
+		}
+
+		if (result.variants.length || result.active) result.supported = true;
+		else if (notFound === endpoints.length && !result.streamMode) result.supported = false;
+
+		if (result.supported === false) {
+			result.reason = `${this.name}: Die Kamera stellt keine NDI-Schnittstelle bereit.`;
+			return result;
+		}
+		if (!result.supported && result.active === null) return result;
+
+		if (result.active) result.reason = `${this.name}: NDI ist aktiv (${result.streamMode}).`;
+		else if (result.active === false) result.reason = `${this.name}: Der Streaming-Modus der Kamera ist ${result.streamMode}. Für die Vorschau bitte NDI oder NDI|HX einstellen.`;
+		else result.reason = `${this.name}: NDI-Schnittstelle vorhanden, Streaming-Modus und Lizenzstatus nicht feststellbar.`;
+		return result;
 	}
 
 	validatePreset(preset) {
